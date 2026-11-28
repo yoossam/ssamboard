@@ -1,5 +1,22 @@
+import { safeGet } from './http-api';
+import { createDoc, createSheet, createSlides, shareAnyone, SHEET_TAB, type DocSection, type SlideSpec } from './google-docs';
 import { Injectable } from '@nestjs/common';
-import { buildColumns, formColumnType, inferColumnType, splitHeader, type Column, type ColumnType, type ConnectorDto, type FormSpec, type TableDto } from '@jarvis/shared';
+import {
+  buildColumns,
+  formColumnType,
+  inferColumnType,
+  splitHeader,
+  type Column,
+  type ColumnType,
+  type ConnectorDto,
+  type FormSpec,
+  type TableDto,
+  apiPathAllowed,
+  checkApiQuery,
+  checkApiSpec,
+  type ApiConnectionDto,
+  type ApiSpec,
+} from '@jarvis/shared';
 import { DRIVE_FILE_SCOPE, GoogleService } from '../auth/google.service';
 import { decrypt, encrypt, randomToken, sha256 } from '../common/crypto';
 import { bad, notFound } from '../common/http';
@@ -40,6 +57,14 @@ const cell = (v: unknown): string => (v === null || v === undefined ? '' : typeo
 const sameHeader = (a: string[], b: string[]) => a.length === b.length && a.every((h, i) => h.trim() === (b[i] ?? '').trim());
 
 /** 커넥터(4.6). MVP는 Google 시트(읽기 전용)와 웹훅 수신이다. 토큰은 암호화해 서버에만 둔다(CON-3). */
+/** 글에서 열쇠를 가린다(원문·주소 인코딩·base64) */
+export function scrubSecret(text: string, secret: string): string {
+  if (!secret || secret.length < 4) return text;
+  let out = text;
+  for (const form of new Set([secret, encodeURIComponent(secret), Buffer.from(secret).toString('base64')])) if (form) out = out.split(form).join('[열쇠 가림]');
+  return out;
+}
+
 @Injectable()
 export class ConnectorsService {
   constructor(
@@ -374,6 +399,144 @@ export class ConnectorsService {
     };
     await q.query('update data_tables set sheet_ref = $2::jsonb where id = $1 and user_id = $3', [table.id, json(form), userId]);
     return { table: (await this.tables.get(userId, table.id, q))!, form };
+  }
+
+  // ── 바깥 API 연결(2026-11-29 학교 업무 흐름 ⑥, 서버판만) ──────────────
+
+  private apiCache = new Map<string, { at: number; value: unknown }>();
+
+  async apiConnections(userId: string, q: Queryable = this.db): Promise<ApiConnectionDto[]> {
+    const rows = await q.query<{ id: string; name: string; config: any; token_encrypted: string | null; last_error: string | null }>(
+      "select id, name, config, token_encrypted, last_error from connectors where user_id = $1 and type = 'http_api' and status = 'active' order by created_at",
+      [userId],
+    );
+    return rows.flatMap((r) => {
+      const c = checkApiSpec(r.config);
+      return c.ok ? [{ id: r.id, name: r.name, has_key: !!r.token_encrypted, last_error: r.last_error, ...c.spec }] : [];
+    });
+  }
+
+  /** 연결 틀 만들기 — 열쇠는 따로(setApiKey). AI 길은 열쇠 없이 만든다. */
+  async createApiConnection(userId: string, name: string, spec: unknown, key: string | null = null, q: Queryable = this.db): Promise<ApiConnectionDto> {
+    const c = checkApiSpec(spec);
+    if (!c.ok) bad(c.error);
+    const nm =
+      String(name ?? '')
+        .trim()
+        .slice(0, 40) || bad('연결 이름이 필요합니다.');
+    const row = await q.one<{ id: string }>("insert into connectors(user_id, type, name, config, token_encrypted) values ($1, 'http_api', $2, $3::jsonb, $4) returning id", [
+      userId,
+      nm,
+      json((c as { spec: ApiSpec }).spec),
+      key ? encrypt(key.trim(), config.masterKey) : null,
+    ]);
+    return (await this.apiConnections(userId, q)).find((x) => x.id === row!.id)!;
+  }
+
+  async setApiKey(userId: string, id: string, key: string): Promise<void> {
+    const k = String(key ?? '').trim();
+    if (k.length < 4 || k.length > 2000 || /\s/.test(k)) bad('열쇠 모양이 이상합니다.');
+    const r = await this.db.query("update connectors set token_encrypted = $3, updated_at = now() where id = $1 and user_id = $2 and type = 'http_api' returning id", [
+      id,
+      userId,
+      encrypt(k, config.masterKey),
+    ]);
+    if (r.length === 0) notFound('API 연결');
+  }
+
+  /** 허용 경로만 GET. 같은 요청은 5분 동안 저장해 둔 것을 준다. 결과에 열쇠를 넣지 않는다. */
+  async callApi(userId: string, id: string, path: string, query: unknown): Promise<{ status: number; data: unknown; truncated: boolean; cached: boolean; at: string }> {
+    if (config.shareMode === 'drive') bad('바깥 API 연결은 서버판에서만 됩니다.');
+    const row = await this.db.one<{ config: any; token_encrypted: string | null }>(
+      "select config, token_encrypted from connectors where id = $1 and user_id = $2 and type = 'http_api' and status = 'active'",
+      [id, userId],
+    );
+    if (!row) notFound('API 연결');
+    const c = checkApiSpec(row!.config);
+    if (!c.ok) bad(c.error);
+    const spec = (c as { spec: ApiSpec }).spec;
+    if (!apiPathAllowed(spec, path)) bad(`허용되지 않은 경로입니다. 허용: ${spec.paths.join(', ')}`);
+    const qv = checkApiQuery(query);
+    if (!qv.ok) bad(qv.error);
+    const params = new URLSearchParams((qv as { query: Record<string, string> }).query);
+    const cacheKey = `${userId}|${id}|${path}|${params.toString()}`;
+    const hit = this.apiCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < 5 * 60_000) return { ...(hit.value as any), cached: true };
+    const headers: Record<string, string> = {};
+    let secret = '';
+    if (spec.auth.kind !== 'none') {
+      if (!row!.token_encrypted) bad('이 연결에 열쇠가 아직 없습니다. 설정 → 연결에서 열쇠를 넣어 주세요.');
+      const key = decrypt(row!.token_encrypted!, config.masterKey);
+      secret = key;
+      if (spec.auth.kind === 'bearer') headers.Authorization = `Bearer ${key}`;
+      else if (spec.auth.kind === 'header') headers[spec.auth.name!] = key;
+      else params.set(spec.auth.name!, key);
+    }
+    const qs = params.toString();
+    try {
+      const r = await safeGet(`${spec.base_url}${path}${qs ? `?${qs}` : ''}`, headers);
+      // API 가 요청 주소·머리글을 되돌려 보내도 열쇠가 나가지 않게 가린다(원문·주소 인코딩·base64 — 코덱스 검토)
+      const body = secret ? scrubSecret(r.body, secret) : r.body;
+      let data: unknown = body;
+      if (/json/i.test(r.contentType) || /^[\[{]/.test(body.trim())) {
+        try {
+          data = JSON.parse(body);
+        } catch {
+          data = r.body;
+        }
+      }
+      const value = { status: r.status, data, truncated: r.truncated, at: new Date().toISOString() };
+      if (r.status >= 200 && r.status < 300) this.apiCache.set(cacheKey, { at: Date.now(), value });
+      if (this.apiCache.size > 200) this.apiCache.delete(this.apiCache.keys().next().value!);
+      await this.db.query('update connectors set last_synced_at = now(), last_error = $3 where id = $1 and user_id = $2', [id, userId, r.status >= 400 ? `HTTP ${r.status}` : null]);
+      return { ...value, cached: false };
+    } catch (e) {
+      // 열쇠가 오류 글에 섞여 나가지 않게 이유만
+      const msg = scrubSecret(String((e as Error)?.message ?? e), secret).slice(0, 200);
+      await this.db.query('update connectors set last_error = $3 where id = $1 and user_id = $2', [id, userId, msg]);
+      return bad(`API 를 부르지 못했습니다: ${msg}`);
+    }
+  }
+
+  // ── 구글 시트·문서·슬라이드 만들기(2026-11-29 학교 업무 흐름 ⑤⑥) ──────────────
+
+  private async googleFor(userId: string, q: Queryable): Promise<{ id: string; token: string }> {
+    const connector = await this.googleConnector(userId, q);
+    if (!connector) bad('Google 이 연결돼 있지 않습니다. 설정 → 연결에서 Google 을 먼저 연결하세요.');
+    return { id: connector!.id, token: await this.googleToken(userId, connector!.id, q) };
+  }
+
+  /** 수합 시트를 만들고, 그 시트를 원본으로 읽는 연결 표를 만든다(15분마다 동기화). share: 링크 공개 범위 */
+  async createSheet(
+    userId: string,
+    input: { title: string; columns: { name: string; type: ColumnType }[]; share: 'private' | 'view' | 'edit' },
+    q: Queryable = this.db,
+    commandId: string | null = null,
+    f: Fetch = fetch,
+  ): Promise<{ table: TableDto; url: string; spreadsheet_id: string; shared: boolean }> {
+    const g = await this.googleFor(userId, q);
+    const headers = input.columns.map((c) => c.name);
+    const made = await createSheet(g.token, input.title, headers, f).catch((e) => bad(e.message));
+    const shared = input.share === 'private' ? false : await shareAnyone(g.token, made.spreadsheet_id, input.share === 'edit' ? 'writer' : 'reader', f);
+    const sheetRef: SheetRef = { spreadsheet_id: made.spreadsheet_id, spreadsheet_name: input.title, tab: SHEET_TAB, range: null, header: headers };
+    const { table } = await this.tables.create(
+      userId,
+      { name: input.title, columns: input.columns, rawRows: [], origin: 'sheet', connector_id: g.id, sheet_ref: sheetRef as unknown as Record<string, unknown> },
+      q,
+      commandId,
+    );
+    await q.query('update data_tables set sync_minutes = 15 where id = $1 and user_id = $2', [table.id, userId]);
+    return { table, url: made.url, spreadsheet_id: made.spreadsheet_id, shared };
+  }
+
+  async createDoc(userId: string, title: string, sections: DocSection[], q: Queryable = this.db, f: Fetch = fetch): Promise<{ url: string }> {
+    const g = await this.googleFor(userId, q);
+    return createDoc(g.token, title, sections, f).catch((e) => bad(e.message));
+  }
+
+  async createSlides(userId: string, title: string, subtitle: string, slides: SlideSpec[], q: Queryable = this.db, f: Fetch = fetch): Promise<{ url: string }> {
+    const g = await this.googleFor(userId, q);
+    return createSlides(g.token, title, subtitle, slides, f).catch((e) => bad(e.message));
   }
 
   /** 설문 응답을 다시 읽어 표를 채운다. 설문지에 새로 생긴 질문은 열을 더하고, 없어진 질문의 열은 남긴다. */

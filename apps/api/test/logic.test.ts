@@ -163,7 +163,7 @@ describe('AI 창 첨부 파일', () => {
     assert.deepEqual(editable.map((f) => [f.name, f.ext]), [['상담.hwpx', '.hwpx']]);
   });
   it('읽을 수 없는 형식·가짜 PDF·너무 많은 파일은 까닭과 함께 거절한다', async () => {
-    await assert.rejects(readAttachments([{ name: '공문.hwp', data: b64('x') }]), /PDF 나 HWPX/);
+    await assert.rejects(readAttachments([{ name: '가짜 공문.hwp', data: b64('x') }]), /HWP 5.0/);
     await assert.rejects(readAttachments([{ name: '가짜.pdf', data: b64('hello') }]), /PDF 파일이 아닙니다/);
     await assert.rejects(readAttachments([{ name: '실행.exe', data: b64('MZ') }]), /첨부할 수 있는 파일/);
     await assert.rejects(readAttachments(Array(6).fill({ name: 'a.txt', data: b64('a') })), /5개까지/);

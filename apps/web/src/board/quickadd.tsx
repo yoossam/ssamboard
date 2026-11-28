@@ -12,8 +12,8 @@ import { useApp } from '../lib/store';
 
 /** 보드마다 처음 순서(아직 센 것이 없을 때) — 내 메뉴는 보드마다 하나라 뺀다 */
 const DEFAULT_ORDER: Record<BoardKind, BlockType[]> = {
-  work: ['memo', 'tasks', 'events', 'table', 'links', 'notifications', 'view'],
-  class: ['memo', 'links', 'quiz', 'table', 'tasks', 'events', 'view'],
+  work: ['memo', 'docs', 'tasks', 'events', 'table', 'projects', 'links', 'page', 'notifications', 'view'],
+  class: ['memo', 'links', 'quiz', 'page', 'table', 'tasks', 'events', 'view'],
 };
 const countKey = (kind: BoardKind) => `ssb-quick-add:${kind}`;
 

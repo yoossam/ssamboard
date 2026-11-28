@@ -39,7 +39,7 @@ async function copy(url: string): Promise<void> {
 const FOLLOW_ICON = { approve: 'check', download: 'download', snapshot: 'link', external: 'sheet', retry: 'sparkle' } as const;
 
 /** 남은 일 줄 — 다시 시키기는 AI 창으로 */
-function FollowUpList({ cmd }: { cmd: CommandDto }) {
+export function FollowUpList({ cmd }: { cmd: CommandDto }) {
   const openAi = useApp((s) => s.openAi);
   const close = useApp((s) => s.close);
   const items = followUps(cmd).filter((f) => f.kind !== 'approve');
@@ -144,7 +144,7 @@ function ResultCard({ cmd }: { cmd: CommandDto }) {
       {/* 완료 뒤 남은 일(2026-11-28 세 모델 토론 1번) — 앱에서 끝난 것과 업무가 끝난 것이 다른 곳 */}
       <FollowUpList cmd={cmd} />
       {/* 결과물 — 파일·공유 링크 */}
-      {cmd.status !== 'proposed' && (cmd.files?.length ?? 0) + (cmd.shares?.length ?? 0) > 0 && (
+      {cmd.status !== 'proposed' && (cmd.files?.length ?? 0) + (cmd.shares?.length ?? 0) + (cmd.externals?.length ?? 0) > 0 && (
         <div className="mt-2 space-y-1.5">
           {cmd.files?.map((f) => (
             <div key={f.id} className="flex min-h-11 items-center gap-2 rounded-lg bg-ground px-2">
@@ -158,6 +158,18 @@ function ResultCard({ cmd }: { cmd: CommandDto }) {
                   {f.expires_at ? ` · ${shortWhen(f.expires_at)}까지` : ''}
                 </Button>
               )}
+            </div>
+          ))}
+          {cmd.externals?.map((x) => (
+            <div key={x.url} className="flex min-h-11 items-center gap-2 rounded-lg bg-ground px-2">
+              <Icon name="sheet" size={18} className="shrink-0 text-sub" />
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {x.label}
+                <span className="ml-1 text-xs text-sub">· {x.share === 'edit' ? '누구나 편집' : x.share === 'view' ? '누구나 보기' : '나만'}</span>
+              </span>
+              <Button icon="link" onClick={() => window.open(x.url, '_blank', 'noopener,noreferrer')}>
+                열기
+              </Button>
             </div>
           ))}
           {cmd.shares?.map((s) => (
@@ -214,14 +226,15 @@ function ResultCard({ cmd }: { cmd: CommandDto }) {
   );
 }
 
-export function ResultsPanel() {
+export function ResultsPanel({ only }: { only?: 'proposed' } = {}) {
   const close = useApp((s) => s.close);
   const { data, isLoading, error } = useCommands();
   const list = data ?? [];
   const waiting = list.filter((c) => c.status === 'proposed').length;
   const pending = list.filter((c) => c.status !== 'proposed' && followUps(c).length > 0).length;
-  const [onlyPending, setOnlyPending] = useState(false);
-  const shown = onlyPending ? list.filter((c) => followUps(c).length > 0) : list;
+  // 오늘 확인의 [승인 대기]로 열면 승인할 것만 먼저(2026-11-29 UX 합의 4)
+  const [onlyPending, setOnlyPending] = useState(only === 'proposed');
+  const shown = onlyPending ? list.filter((c) => c.status === 'proposed' || followUps(c).length > 0) : list;
   return (
     <Sheet title="처리 결과" icon="archive" onClose={close} tall>
       <div className="space-y-3 p-4">

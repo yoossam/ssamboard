@@ -26,6 +26,10 @@ import { MenusService } from './menus/menus.service';
 import { PublicShareController, SharesController } from './shares/shares.controller';
 import { PublicQuizController, QuizzesController } from './quizzes/quizzes.controller';
 import { QuizzesService } from './quizzes/quizzes.service';
+import { ProjectsController } from './projects/projects.controller';
+import { ProjectsService } from './projects/projects.service';
+import { DocsController } from './docs/docs.controller';
+import { DocsService } from './docs/docs.service';
 import { TuildersController } from './tuilders/tuilders.controller';
 import { TuildersService } from './tuilders/tuilders.service';
 import { SharesService } from './shares/shares.service';
@@ -59,6 +63,8 @@ import { WorkerService } from './worker/worker.service';
     QuizzesController,
     PublicQuizController,
     TuildersController,
+    ProjectsController,
+    DocsController,
   ],
   providers: [
     Db,
@@ -79,6 +85,8 @@ import { WorkerService } from './worker/worker.service';
     FilesService,
     SharesService,
     QuizzesService,
+    ProjectsService,
+    DocsService,
     TuildersService,
     WorkerService,
     { provide: APP_GUARD, useClass: SessionGuard },

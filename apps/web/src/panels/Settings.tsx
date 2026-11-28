@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { LOCK_MINUTE_OPTIONS, MEMORY_MAX, MEMORY_TEXT_MAX, PIN_LENGTH, type MemoryDto, type AuthStatus, type ConnectorDto, type SettingsDto, BOARD_KIND_LABEL } from '@jarvis/shared';
+import {
+  LOCK_MINUTE_OPTIONS,
+  MEMORY_MAX,
+  MEMORY_TEXT_MAX,
+  PIN_LENGTH,
+  type MemoryDto,
+  type AuthStatus,
+  type ConnectorDto,
+  type SettingsDto,
+  BOARD_KIND_LABEL,
+  checkApiSpec,
+  type ApiConnectionDto,
+} from '@jarvis/shared';
 import { Icon } from '../components/Icon';
 import { Button, ButtonRow, Empty, Field, IconButton, inputClass, monoInput, Notice, PinField, Sheet, Tabs, Tag } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -281,6 +293,7 @@ function ConnectorCard({ c, pin, onDone }: { c: ConnectorDto; pin: string; onDon
     }
   };
   const isSheets = c.type === 'google_sheets';
+  if (c.type === 'http_api') return null; // 바깥 API 연결은 위 'API 연결' 칸에서 따로 보인다
   return (
     <article className={`min-w-0 rounded-[10px] border p-3 ${busy ? 'pointer-events-none opacity-70' : ''}`}>
       <div className="flex items-center gap-2">
@@ -449,6 +462,8 @@ function ConnectTab() {
           ))}
           <p className="text-xs text-sub">
             보낼 때 헤더 X-Jarvis-Signature에 sha256=&lt;본문을 서명 키로 HMAC-SHA256한 16진수&gt;를 넣습니다. 본문은 JSON이고 title은 필수, body·priority(urgent·normal·info)·dedupe_key는 선택입니다.
+            <br />
+            <b>공문 자동 등록</b>(에이전트 브라우저)은 이 주소 끝에 <code>/docs</code> 를 붙여 보냅니다 — 사용 안내 → 공문 자동 등록, 또는 <code>scripts/send-doc.mjs</code>.
           </p>
           <ButtonRow>
             <Button icon="paste" onClick={() => copy(`${created.url}\n${created.signing_secret}`)}>
@@ -461,6 +476,8 @@ function ConnectTab() {
         </div>
       )}
 
+      {!LOCAL_TRACK && <ApiSection pin={pin} onDone={() => setPin('')} />}
+
       {data.length === 0 ? (
         <Empty>{isLoading ? '불러오는 중입니다' : '연결한 툴이 없습니다'}</Empty>
       ) : (
@@ -471,6 +488,137 @@ function ConnectTab() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * 바깥 API 연결(2026-11-29 학교 업무 흐름 ⑥, 서버판) — 주소 하나·허용 경로·열쇠 방식. GET 만 부른다.
+ * 열쇠는 여기서 PIN 과 함께만 넣는다(AI 를 거치지 않음). 연결 틀은 AI 에게 "이 API 연결해 줘"로 만들 수도 있다(승인).
+ */
+function ApiSection({ pin, onDone }: { pin: string; onDone: () => void }) {
+  const toast = useApp((s) => s.toast);
+  const { data: list = [], refetch } = useQuery({ queryKey: ['connectors', 'api'], queryFn: () => api.get<ApiConnectionDto[]>('/connectors/api') });
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [base, setBase] = useState('https://');
+  const [paths, setPaths] = useState('');
+  const [kind, setKind] = useState<'none' | 'header' | 'query' | 'bearer'>('header');
+  const [authName, setAuthName] = useState('');
+  const [key, setKey] = useState('');
+  const [keyFor, setKeyFor] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const spec = {
+    base_url: base,
+    paths: paths
+      .split(/[\n,]+/)
+      .map((p) => p.trim())
+      .filter(Boolean),
+    auth: { kind, name: authName },
+    description: '',
+  };
+  const checked = checkApiSpec(spec);
+  const run = async (fn: () => Promise<unknown>, msg: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      await refetch();
+      toast(msg);
+      setKey('');
+      setKeyFor(null);
+      onDone();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-2 rounded-[10px] border p-3" data-api-section>
+      <div className="flex items-center gap-2">
+        <Icon name="link" className="text-accent" />
+        <span className="flex-1 text-sm font-bold">API 연결(읽기 전용)</span>
+        <Button icon={open ? 'close' : 'plus'} onClick={() => setOpen((v) => !v)}>
+          {open ? '닫기' : '새 연결'}
+        </Button>
+      </div>
+      <p className="text-xs text-sub">
+        쓰고 싶은 도구가 API 를 주면 연결해 두고, AI 에게 "○○ 보여 줘"라고 하면 표·화면 블록으로 그립니다. GET 만 부르고, 정해 둔 경로만, 내부망은 막습니다. AI 에게 API 문서를 붙여 "연결해 줘"라고
+        해도 됩니다.
+      </p>
+      {open && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Field label="이름">
+            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 학교 급식" maxLength={40} />
+          </Field>
+          <Field label="주소(https://도메인)">
+            <input className={inputClass} value={base} onChange={(e) => setBase(e.target.value)} />
+          </Field>
+          <Field label="허용 경로(줄·쉼표로)" hint="예: /hub/mealServiceDietInfo">
+            <input className={inputClass} value={paths} onChange={(e) => setPaths(e.target.value)} />
+          </Field>
+          <Field label="열쇠 넣는 방식">
+            <select className={inputClass} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <option value="none">열쇠 없음</option>
+              <option value="header">머리글(Header)</option>
+              <option value="query">주소 뒤 값(Query)</option>
+              <option value="bearer">Bearer 토큰</option>
+            </select>
+          </Field>
+          {(kind === 'header' || kind === 'query') && (
+            <Field label="열쇠 이름" hint="예: X-API-Key, KEY, serviceKey">
+              <input className={inputClass} value={authName} onChange={(e) => setAuthName(e.target.value)} />
+            </Field>
+          )}
+          {kind !== 'none' && (
+            <Field label="열쇠(API 키)">
+              <input className={inputClass} type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+            </Field>
+          )}
+          {!checked.ok && base !== 'https://' && <p className="text-xs text-danger sm:col-span-2">{checked.error}</p>}
+          <div className="sm:col-span-2">
+            <Button
+              icon="save"
+              tone="primary"
+              disabled={busy || !checked.ok || !name.trim() || !pinReady(pin)}
+              onClick={() => void run(() => api.post('/connectors', { type: 'http_api', pin, name, ...spec, key }), 'API 를 연결했습니다')}
+            >
+              연결 저장(위 PIN 필요)
+            </Button>
+          </div>
+        </div>
+      )}
+      {list.map((a) => (
+        <div key={a.id} className="rounded-lg bg-ground p-2.5 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate font-bold">{a.name}</span>
+            {a.auth.kind !== 'none' && (a.has_key ? <Tag tone="accent">열쇠 있음</Tag> : <Tag tone="danger">열쇠 없음</Tag>)}
+            {a.last_error && <Tag tone="danger">오류</Tag>}
+          </div>
+          <p className="truncate text-xs text-sub">
+            {a.base_url} · {a.paths.join(', ')}
+          </p>
+          {a.last_error && <p className="text-xs text-danger">{a.last_error}</p>}
+          {a.auth.kind !== 'none' &&
+            (keyFor === a.id ? (
+              <div className="mt-1.5 flex gap-1.5">
+                <input className={inputClass} type="password" autoComplete="off" placeholder="열쇠" value={key} onChange={(e) => setKey(e.target.value)} />
+                <Button
+                  icon="key"
+                  tone="primary"
+                  disabled={busy || !key.trim() || !pinReady(pin)}
+                  onClick={() => void run(() => api.post(`/connectors/${a.id}/key`, { key, pin }), '열쇠를 넣었습니다')}
+                >
+                  저장
+                </Button>
+              </div>
+            ) : (
+              <button type="button" className="mt-1 text-xs font-bold text-accent hover:underline" onClick={() => setKeyFor(a.id)}>
+                {a.has_key ? '열쇠 바꾸기' : '열쇠 넣기'}(위 PIN 필요)
+              </button>
+            ))}
+        </div>
+      ))}
+    </section>
   );
 }
 

@@ -1,3 +1,4 @@
+import { VoiceButton } from './Voice';
 import { openCreatedQuiz } from '../board/quiz';
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
@@ -21,7 +22,7 @@ import { Button, ButtonRow, compactInput, IconButton, inputClass, Notice, Tag, u
 import { api, errorMessage, streamAi } from '../lib/api';
 import { keys, queryClient, refresh, useBoard, boardKey } from '../lib/data';
 import { blocksFor, showOnBoard } from '../lib/results';
-import { UNDO_SCOPE } from '../panels/Results';
+import { FollowUpList, UNDO_SCOPE } from '../panels/Results';
 import {
   droppedText,
   FILE_ACCEPT,
@@ -516,6 +517,24 @@ function PlanCard({ msg }: { msg: AiMsg }) {
                 보드에서 보기
               </Button>
             </ButtonRow>
+            {/* 계획부터 결과까지 이 자리에서(2026-11-29 UX 합의 5) — 바깥에 만든 파일·공유 링크·남은 일 */}
+            {(plan.externals?.length ?? 0) + (plan.shares?.length ?? 0) > 0 && (
+              <div className="space-y-1">
+                {plan.externals?.map((x) => (
+                  <Button key={x.url} icon="link" className="w-full" onClick={() => window.open(x.url, '_blank', 'noopener,noreferrer')}>
+                    열기 · {x.label}
+                  </Button>
+                ))}
+                {plan.shares
+                  ?.filter((s) => !s.revoked)
+                  .map((s) => (
+                    <Button key={s.id} icon="link" className="w-full" onClick={() => void navigator.clipboard.writeText(s.url).then(() => useApp.getState().toast('링크를 복사했습니다'))}>
+                      공유 링크 복사 · {s.title}
+                    </Button>
+                  ))}
+              </div>
+            )}
+            <FollowUpList cmd={plan} />
             <p className="text-xs leading-relaxed text-sub">{UNDO_SCOPE}</p>
           </>
         )}
@@ -891,6 +910,7 @@ function Composer({ blocks }: { blocks: BlockDto[] }) {
           aria-label="AI에게 요청"
           className="min-h-11 min-w-0 flex-1 resize-none rounded-[10px] border border-field bg-card px-3 py-2.5 text-sm outline-none focus:border-accent"
         />
+        {!busy && <VoiceButton base={() => text} onText={setText} size={44} />}
         {busy ? (
           <button type="button" aria-label="중지" title="중지" onClick={stop} className="flex size-11 shrink-0 items-center justify-center rounded-full border border-field bg-card text-ink">
             <Icon name="close" size={18} />

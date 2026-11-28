@@ -62,8 +62,24 @@ function useViewEvents(spec: ViewData) {
 }
 
 /** 화면에 넣어 줄 자료. loaded 가 되면 넣고, stamp 가 바뀌면 다시 넣는다. */
+/** 바깥 API(서버판) — 서버가 허용 경로만 GET, 5분 저장. 화면은 10분마다 다시 묻는다 */
+function useViewApi(spec: ViewData) {
+  const on = spec.kind === 'api';
+  return useQuery({
+    queryKey: ['view-api', on ? spec.connection_id : '', on ? spec.path : '', on ? JSON.stringify(spec.query) : ''],
+    queryFn: () =>
+      api.post<{ status: number; data: unknown; at: string; truncated: boolean }>(`/connectors/${(spec as { connection_id: string }).connection_id}/call`, {
+        path: (spec as { path: string }).path,
+        query: (spec as { query: Record<string, string> }).query,
+      }),
+    enabled: on,
+    refetchInterval: 10 * 60_000,
+  });
+}
+
 function usePayload(spec: ViewData): { loaded: boolean; error: string | null; stamp: string; data: Record<string, unknown> } {
   const table = useQueryResult(spec.kind === 'table' ? spec.table_id : null, spec.kind === 'table' ? spec.query : null);
+  const apiRes = useViewApi(spec);
   const tasks = useTasks();
   const events = useViewEvents(spec);
   return useMemo(() => {
@@ -75,10 +91,12 @@ function usePayload(spec: ViewData): { loaded: boolean; error: string | null; st
         return done(!!tasks.data, tasks.error, { tasks: (tasks.data ?? []).map((t) => ({ title: t.title, due_at: t.due_at, status: t.status })) });
       case 'events':
         return done(!!events.data, events.error, { events: (events.data ?? []).map((e) => ({ title: e.title, start_at: e.start_at, end_at: e.end_at })) });
+      case 'api':
+        return done(!!apiRes.data, apiRes.error, apiRes.data ? { api: apiRes.data.data, status: apiRes.data.status, at: apiRes.data.at } : {});
       default:
         return done(true, null, {});
     }
-  }, [spec.kind, table.data, table.error, tasks.data, tasks.error, events.data, events.error]);
+  }, [spec.kind, table.data, table.error, tasks.data, tasks.error, events.data, events.error, apiRes.data, apiRes.error]);
 }
 
 export function ViewBody({ block }: { block: BlockDto }) {
@@ -147,9 +165,7 @@ export function ViewBody({ block }: { block: BlockDto }) {
       ) : (
         <iframe ref={frame} key={rev} src={`/api/blocks/${block.id}/frame?rev=${rev}`} title={block.title} className="view-frame absolute inset-0 size-full border-0" />
       )}
-      {payload.error && (
-        <div className="absolute inset-0 flex items-center justify-center bg-card px-4 text-center text-sm text-sub">자료를 불러오지 못했습니다. {payload.error}</div>
-      )}
+      {payload.error && <div className="absolute inset-0 flex items-center justify-center bg-card px-4 text-center text-sm text-sub">자료를 불러오지 못했습니다. {payload.error}</div>}
       {problem && !payload.error && (
         <div className="absolute inset-x-2 bottom-2 flex items-center gap-2 rounded-lg border border-danger/30 bg-dangertint py-1.5 pr-1.5 pl-3 text-xs text-danger">
           <span className="min-w-0 flex-1 truncate" title={problem.detail || PROBLEM[problem.kind]}>

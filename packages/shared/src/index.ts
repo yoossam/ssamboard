@@ -15,3 +15,7 @@ export * from './links';
 export * from './qr';
 export * from './followups';
 export * from './roster';
+export * from './page';
+export * from './project';
+export * from './docs';
+export * from './apiconn';

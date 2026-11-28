@@ -51,7 +51,7 @@ const JOBS: FirstJob[] = [
     icon: 'calendar',
     title: '가정통신문 → 일정',
     desc: '사진·PDF·한글 파일을 고르면 날짜를 찾아 일정·할 일로 넣어요.',
-    file: { accept: 'image/*,.pdf,.hwpx,.docx', prompt: NOTICE_PROMPT, label: '가정통신문 파일 고르기' },
+    file: { accept: 'image/*,.pdf,.hwp,.hwpx,.docx', prompt: NOTICE_PROMPT, label: '가정통신문 파일 고르기' },
   },
   { id: 'task', icon: 'tasks', title: '할 일 넣기', desc: '말 한 줄로 할 일과 마감을 넣어요.', text: '다음 주 금요일까지 현장체험학습 동의서 걷기 할 일로 넣어 줘' },
   { id: 'form', icon: 'sheet', title: '구글 설문 만들기', desc: '주제를 적으면 설문과 응답 표를 함께 만들어요(구글 연결 필요).', text: '구글 설문 만들어 줘 — 주제: ' },

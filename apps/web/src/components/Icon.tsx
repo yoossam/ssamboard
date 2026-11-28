@@ -42,6 +42,7 @@ const PATHS: Record<string, (string | { rect: [number, number, number, number, n
   webhook: ['M9 7a3 3 0 115 2l-3 5M7 14a3 3 0 103 4h6M17 15a3 3 0 10-3-4l-2-4'],
   drag: ['M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01'],
   at: ['M16 12a4 4 0 10-1.5 3.1M16 8v5a2 2 0 004 0v-1a8 8 0 10-3 6.2'],
+  mic: [{ rect: [9, 3, 6, 11, 3] }, 'M5 11a7 7 0 0014 0M12 18v3M9 21h6'],
   save: ['M5 5h11l3 3v11H5zM8 5v5h7V5M8 19v-6h8v6'],
   palette: ['M12 4a8 8 0 100 16c1.2 0 1.8-1 1.4-2-.5-1.2.3-2.5 1.6-2.5H17a3 3 0 003-3c0-4.7-3.6-8.5-8-8.5zM8 12h.01M10 8.5h.01M14.5 8.5h.01'],
   key: ['M14 10a4 4 0 10-3.5 4L7 17.5V20h3v-2h2v-2l1.2-1.2A4 4 0 0014 10zM15.5 8.5h.01'],
@@ -64,6 +65,9 @@ export const BLOCK_ICON: Record<BlockType, string> = {
   menu: 'grid',
   quiz: 'check',
   links: 'link',
+  page: 'send',
+  projects: 'archive',
+  docs: 'clip',
 };
 
 export function Icon({ name, size = 20, className }: { name: string; size?: number; className?: string }) {

@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { assertZipSmall } from '../files/zip-guard';
+import { HwpError, hwpText } from '../files/hwp';
 export { assertZipSmall } from '../files/zip-guard';
 import { extname } from 'node:path';
 import { BadRequestException, HttpException } from '@nestjs/common';
@@ -11,7 +12,7 @@ import { cellText, decodeText } from '../uploads/uploads.service';
  * AI 창 첨부(2026-11-27 "첨부파일, 구글 문서·시트 링크도"). 저장하지 않고 이번 요청에만 쓴다.
  *  - PDF: Claude 문서 블록으로 그대로 보낸다(표·그림까지 읽는다).
  *  - 글로 바꿀 수 있는 파일(TXT·CSV·MD·JSON·XLSX·DOCX·HWPX·PPTX): 서버에서 글로 바꿔 자료(<attached_file>)로 붙인다.
- *  - HWP(옛 한글 파일)·DOC·XLS 는 읽을 수 없다 — PDF 나 HWPX·DOCX·XLSX 로 저장해 달라고 안내한다.
+ *  - HWP(옛 한글)는 본문 글자만 읽는다(files/hwp.ts, 2026-11-29). DOC·XLS 는 읽을 수 없다 — PDF 나 HWPX·DOCX·XLSX 로 저장해 달라고 안내한다.
  *  - 구글 문서·시트·프레젠테이션 링크: '링크가 있는 모든 사용자' 공유 문서만 내보내기 주소로 읽는다(구글 연결 없이).
  * 첨부 안의 글은 모두 데이터다(시스템 지시 1번). 화면은 apps/web/src/lib/attachments.ts.
  */
@@ -25,7 +26,6 @@ const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const TEXT_EXT = new Set(['.txt', '.csv', '.tsv', '.md', '.json']);
 const ZIP_TEXT_EXT = new Set(['.docx', '.hwpx', '.pptx']);
 const UNREADABLE: Record<string, string> = {
-  '.hwp': 'HWP(한글) 파일은 바로 읽을 수 없습니다. 한글에서 PDF 나 HWPX 로 저장해 첨부해 주세요.',
   '.doc': '옛 워드(DOC) 파일은 바로 읽을 수 없습니다. PDF 나 DOCX 로 저장해 첨부해 주세요.',
   '.xls': '옛 엑셀(XLS) 파일은 바로 읽을 수 없습니다. XLSX 나 CSV 로 저장해 첨부해 주세요.',
   '.ppt': '옛 파워포인트(PPT) 파일은 바로 읽을 수 없습니다. PDF 나 PPTX 로 저장해 첨부해 주세요.',
@@ -96,6 +96,23 @@ async function xlsxText(buffer: Buffer): Promise<string> {
 }
 
 /** 요청의 첨부를 검사하고 PDF 블록과 글 자료로 나눈다. 모양이 틀리면 거절한다(조용히 빼지 않는다). */
+/**
+ * 파일 하나에서 글자만(공문함 붙임 — 2026-11-29). PDF·그림은 null(AI 정리 때 원본을 그대로 붙인다).
+ * 읽다 막히면(배포용 한글·손상 등) { error } 로 이유를 돌려준다 — 받기는 멈추지 않는다.
+ */
+export async function fileText(name: string, buffer: Buffer): Promise<{ text: string | null; error?: string }> {
+  const ext = extname(name).toLowerCase();
+  try {
+    if (ext === '.hwp') return { text: await hwpText(new Uint8Array(buffer)) };
+    if (ZIP_TEXT_EXT.has(ext)) return { text: await zipText(ext, buffer) };
+    if (ext === '.xlsx') return { text: await xlsxText(buffer) };
+    if (TEXT_EXT.has(ext)) return { text: decodeText(buffer) };
+    return { text: null };
+  } catch (e) {
+    return { text: null, error: e instanceof HwpError ? e.message : '글자를 뽑지 못했습니다(원본은 보관함).' };
+  }
+}
+
 export async function readAttachments(files: unknown): Promise<{
   pdfs: PdfBlock[];
   texts: AttachedText[];
@@ -132,7 +149,15 @@ export async function readAttachments(files: unknown): Promise<{
         await zipText(ext, buffer); // 크기·모양 검사
         editable.push({ name, ext, buffer });
       } else if (ZIP_TEXT_EXT.has(ext)) texts.push({ name, text: await zipText(ext, buffer) });
-      else bad(`${name}: 첨부할 수 있는 파일은 이미지·PDF·한글(HWPX)·워드(DOCX)·엑셀(XLSX)·파워포인트(PPTX)·글(TXT·CSV·MD)입니다.`);
+      else if (ext === '.hwp') {
+        // 옛 한글(HWP 5.0) — 본문 글자만(2026-11-29). 배포용·암호 문서는 이유를 알려 준다
+        try {
+          texts.push({ name, text: await hwpText(new Uint8Array(buffer)) });
+        } catch (e) {
+          if (e instanceof HwpError) bad(`${name}: ${e.message}`);
+          throw e;
+        }
+      } else bad(`${name}: 첨부할 수 있는 파일은 이미지·PDF·한글(HWP·HWPX)·워드(DOCX)·엑셀(XLSX)·파워포인트(PPTX)·글(TXT·CSV·MD)입니다.`);
     } catch (e) {
       if (e instanceof HttpException) throw e;
       bad(`${name}: 파일을 읽지 못했습니다. 다른 형식(PDF 등)으로 저장해 다시 첨부해 주세요.`);

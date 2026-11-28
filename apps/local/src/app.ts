@@ -21,6 +21,10 @@ import { MenusService } from '../../api/src/menus/menus.service';
 import { SharesController } from '../../api/src/shares/shares.controller';
 import { SharesService } from '../../api/src/shares/shares.service';
 import { QuizzesController } from '../../api/src/quizzes/quizzes.controller';
+import { ProjectsController } from '../../api/src/projects/projects.controller';
+import { ProjectsService } from '../../api/src/projects/projects.service';
+import { DocsController } from '../../api/src/docs/docs.controller';
+import { DocsService } from '../../api/src/docs/docs.service';
 import { QuizzesService } from '../../api/src/quizzes/quizzes.service';
 import { TuildersController } from '../../api/src/tuilders/tuilders.controller';
 import { TuildersService } from '../../api/src/tuilders/tuilders.service';
@@ -88,8 +92,10 @@ export async function createLocalApp(db: LocalDb, who: LocalIdentity, opts: Loca
   const memory = new MemoryService(anyDb);
   const files = new FilesService(anyDb);
   const quizzes = new QuizzesService(anyDb, connectors);
-  const commands = new CommandsService(anyDb, boards, items, tables, notifications, connectors, menus, shares, memory, files, quizzes);
-  const ai = new AiService(anyDb, llm, commands, boards, items, tables, notifications, menus, shares, memory, files, quizzes, new TuildersService());
+  const projects = new ProjectsService(anyDb);
+  const docs = new DocsService(anyDb, files, notifications);
+  const commands = new CommandsService(anyDb, boards, items, tables, notifications, connectors, menus, shares, memory, files, quizzes, projects, docs);
+  const ai = new AiService(anyDb, llm, commands, boards, items, tables, notifications, menus, shares, memory, files, quizzes, new TuildersService(), projects, docs, connectors);
   const auth = new AuthService();
   // 파일로 표 만들기: 올린 파일은 이 탭의 메모리(shim/node-fs.ts)에 표를 만들 때까지만 둔다.
   const uploads = new UploadsService(anyDb, llm, tables);
@@ -187,6 +193,8 @@ export async function createLocalApp(db: LocalDb, who: LocalIdentity, opts: Loca
       new FilesController(files),
       new SharesController(shares, audit),
       new QuizzesController(quizzes),
+      new ProjectsController(projects),
+      new DocsController(docs),
       new TuildersController(new TuildersService()),
     ],
     authCtx,

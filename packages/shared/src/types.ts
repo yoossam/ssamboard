@@ -24,9 +24,10 @@ export interface TableSchema {
 }
 
 /** menu(2026-11-28): 내 메뉴를 이름 단추로 모은 블록 — 보드에 하나 있으면 위쪽 바로가기 줄은 숨긴다. */
-export type BlockType = 'tasks' | 'events' | 'table' | 'memo' | 'ai_result' | 'notifications' | 'view' | 'menu' | 'quiz' | 'links';
+/** page(2026-11-29): 바깥 안내 페이지 — 초안(config.page)과 게시본(config.published)을 따로 둔다. 공유 링크는 게시본만 보인다. */
+export type BlockType = 'tasks' | 'events' | 'table' | 'memo' | 'ai_result' | 'notifications' | 'view' | 'menu' | 'quiz' | 'links' | 'page' | 'projects' | 'docs';
 /** quiz(2026-11-28): 즉석 퀴즈 하나(QR·응답 수·문항별 막대). config.quiz_id. AI 의 create_quiz 가 만들고, 사람이 '블록 추가'로 놓지는 않는다. */
-export const BLOCK_TYPES: BlockType[] = ['tasks', 'events', 'table', 'memo', 'ai_result', 'notifications', 'view', 'menu', 'quiz', 'links'];
+export const BLOCK_TYPES: BlockType[] = ['tasks', 'events', 'table', 'memo', 'ai_result', 'notifications', 'view', 'menu', 'quiz', 'links', 'page', 'projects', 'docs'];
 export const BLOCK_LABEL: Record<BlockType, string> = {
   tasks: '할 일',
   events: '오늘 일정',
@@ -38,6 +39,9 @@ export const BLOCK_LABEL: Record<BlockType, string> = {
   menu: '내 메뉴',
   quiz: '퀴즈',
   links: '수업 자료',
+  page: '안내 페이지',
+  projects: '사업 카드',
+  docs: '공문함',
 };
 
 export interface GridPos {
@@ -58,6 +62,9 @@ export const DEFAULT_BLOCK_SIZE: Record<BlockType, { w: number; h: number }> = {
   menu: { w: 6, h: 4 },
   quiz: { w: 10, h: 9 },
   links: { w: 8, h: 7 },
+  page: { w: 8, h: 9 },
+  projects: { w: 10, h: 8 },
+  docs: { w: 12, h: 8 },
 };
 /** 줄일 수 있는 가장 작은 크기. 메모는 붙임쪽지처럼 작게도 쓴다. */
 export const MIN_BLOCK_SIZE: Record<BlockType, { w: number; h: number }> = {
@@ -71,6 +78,9 @@ export const MIN_BLOCK_SIZE: Record<BlockType, { w: number; h: number }> = {
   menu: { w: 3, h: 2 },
   quiz: { w: 5, h: 5 },
   links: { w: 4, h: 3 },
+  page: { w: 4, h: 4 },
+  projects: { w: 4, h: 4 },
+  docs: { w: 4, h: 4 },
 };
 
 /** 메모(붙임쪽지) 색 이름. 실제 색 값은 화면의 styles.css 에 있다. 블록 config.color 에 담는다. */
@@ -291,6 +301,8 @@ export interface CommandDto {
   touched?: { entity: string; id: string }[];
   /** 이 처리로 만든 공유 링크 */
   shares?: { id: string; title: string; url: string; revoked: boolean; /** 만든 때 사본(드라이브 트랙 구글 문서) — 보드를 고쳐도 바뀌지 않는다 */ snapshot?: boolean }[];
+  /** 바깥(구글)에 만든 시트·문서·슬라이드(2026-11-29) — 되돌려도 남는다 */
+  externals?: { label: string; url: string; share: 'private' | 'view' | 'edit' }[];
   /** 지금 되돌릴 수 있는지(가장 최근에 적용한 것만) */
   undoable?: boolean;
 }
@@ -337,7 +349,7 @@ export interface SettingsDto {
 
 export interface ConnectorDto {
   id: string;
-  type: 'google_sheets' | 'webhook';
+  type: 'google_sheets' | 'webhook' | 'http_api';
   name: string;
   status: string;
   scopes: string[];

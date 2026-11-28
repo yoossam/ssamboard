@@ -7,7 +7,21 @@
  *  - 주민등록번호·카드번호 모양은 가린다(maskPii). 표는 고른 칸을 빼고, 줄은 MAX_ROWS 까지만.
  *  - 알림·AI 화면 블록은 공유하지 않는다(SHAREABLE_BLOCKS).
  */
-import { checkLinkItems, eventDaysOf, LINK_KIND_LABEL, maskPii, pickTasks, SHAREABLE_BLOCKS, studentUrl, taskFilterOf, type BlockDto, type Column, type ShareOptions } from '@jarvis/shared';
+import {
+  checkLinkItems,
+  eventDaysOf,
+  LINK_KIND_LABEL,
+  maskPii,
+  pickTasks,
+  SHAREABLE_BLOCKS,
+  studentUrl,
+  taskFilterOf,
+  type BlockDto,
+  type Column,
+  type ShareOptions,
+  pageParts,
+  type PublishedPage,
+} from '@jarvis/shared';
 import { bad } from '../common/http';
 import type { ItemsService } from '../items/items.service';
 import type { TablesService } from '../tables/tables.service';
@@ -17,7 +31,11 @@ const MAX_TEXT = 20_000;
 
 export interface ShareView {
   title: string;
-  kind: 'list' | 'table' | 'text';
+  kind: 'list' | 'table' | 'text' | 'page';
+  /** 안내 페이지: 게시본의 소제목·단락·링크·문의 */
+  parts?: ({ h: string } | { p: string })[];
+  links?: { title: string; url: string }[];
+  contact?: string;
   /** 목록: 할 일·일정 */
   items?: { title: string; when: string; done?: boolean; url?: string }[];
   /** 표 */
@@ -170,6 +188,20 @@ export async function buildShareView(deps: { items: ItemsService; tables: Tables
         updated_at,
       };
     }
+    case 'page': {
+      // 게시본만 바깥에 — 초안을 고쳐도 [게시] 전에는 바뀌지 않는다(세 모델 합의 E)
+      const pub = block.config.published as PublishedPage | undefined;
+      if (!pub) return { title, kind: 'page', parts: [], links: [], empty: '아직 게시하지 않은 안내 페이지입니다.', updated_at };
+      return {
+        title,
+        kind: 'page',
+        parts: pageParts(clean(pub.body).slice(0, MAX_TEXT)),
+        links: (pub.links ?? []).filter((l) => /^https:\/\//i.test(l.url)).map((l) => ({ title: clean(l.title), url: l.url })),
+        contact: clean(pub.contact),
+        empty: '내용이 없습니다',
+        updated_at: pub.at ?? updated_at,
+      };
+    }
     case 'ai_result': {
       const text = clean(block.config.text).slice(0, MAX_TEXT);
       // 질의가 붙은 AI 결과는 그 결과표도 함께(숨길 칸은 표 블록과 같은 방식은 아니고 결과 열 이름으로 고른다)
@@ -227,6 +259,7 @@ th{background:#f0f0e0;text-align:left;font-weight:600;color:#5a6b2a}
 th,td{border-bottom:1px solid #e9eddd;padding:10px 12px;vertical-align:top}
 .text{white-space:pre-wrap;font-size:1.05rem;margin:0 0 16px}
 .empty{color:#5a6b2a;text-align:center;padding:32px 0}
+h2{font-size:1.2rem;margin:22px 0 8px}.contact{margin-top:20px}
 footer{text-align:center;color:#5a6b2a;font-size:.85rem;margin-top:20px}
 `;
 
@@ -245,6 +278,13 @@ export function renderSharePage(view: ShareView, timeZone: string, note = ''): s
         ? `<div class="scroll"><table><thead><tr>${(view.columns ?? []).map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${view.rows.map((r) => `<tr>${r.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` +
           (view.total && view.total > view.rows.length ? `<p class="meta">앞의 ${view.rows.length}줄만 보여 줍니다(전체 ${view.total}줄).</p>` : '')
         : `<p class="empty">${esc(view.empty)}</p>`;
+  } else if (view.kind === 'page') {
+    const parts = view.parts ?? [];
+    body += parts.map((x) => ('h' in x ? `<h2>${esc(x.h)}</h2>` : `<p class="text">${esc(x.p)}</p>`)).join('');
+    if (view.links && view.links.length > 0)
+      body += `<h2>링크</h2><ul>${view.links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title)}</a><span class="when">${esc(l.url.replace(/^https:\/\/([^/]+).*/, '$1'))}</span></li>`).join('')}</ul>`;
+    if (view.contact) body += `<p class="meta contact">문의: ${esc(view.contact)}</p>`;
+    if (parts.length === 0 && !(view.links ?? []).length) body += `<p class="empty">${esc(view.empty)}</p>`;
   } else if (!view.text) {
     body += `<p class="empty">${esc(view.empty)}</p>`;
   }
@@ -258,7 +298,7 @@ export function renderSharePage(view: ShareView, timeZone: string, note = ''): s
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
 <title>${esc(view.title)}</title><style>${STYLE}</style></head>
-<body><main><div class="card"><h1>${esc(view.title)}</h1><p class="meta">${esc(when)} 기준${note ? ` · ${esc(note)}` : ''}</p>${body}</div><footer>쌤보드에서 공유한 읽기 전용 페이지입니다.</footer></main></body></html>`;
+<body><main><div class="card"><h1>${esc(view.title)}</h1><p class="meta">${esc(when)} ${view.kind === 'page' ? '게시' : '기준'}${note ? ` · ${esc(note)}` : ''}</p>${body}</div><footer>쌤보드에서 공유한 읽기 전용 페이지입니다.</footer></main></body></html>`;
 }
 
 /** 링크가 꺼졌거나 없을 때 */

@@ -27,6 +27,9 @@ import { useApp } from '../lib/store';
 import { MenuBlockBody } from '../menu/menu';
 import { QuizBody, useQuizStats } from './quiz';
 import { LinksBody } from './links';
+import { PageBody } from './page';
+import { ProjectsBody } from './projects';
+import { DocsBody } from './docs';
 import { ViewBody } from './view';
 
 // 블록 7종의 내용(BRD-5, AI 화면은 view.tsx). 블록 안에는 스크롤을 만들지 않는다:
@@ -621,6 +624,12 @@ export function BlockBody({ block, full }: { block: BlockDto; full?: boolean }) 
       return <QuizBody block={block} />;
     case 'links':
       return <LinksBody block={block} />;
+    case 'page':
+      return <PageBody block={block} />;
+    case 'projects':
+      return <ProjectsBody block={block} />;
+    case 'docs':
+      return <DocsBody block={block} />;
     default:
       return <Empty>알 수 없는 블록입니다</Empty>;
   }

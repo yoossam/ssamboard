@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { TRASH_DAYS } from '@jarvis/shared';
+import { TRASH_DAYS, DOC_KEEP_DAYS } from '@jarvis/shared';
 import { unlink } from 'node:fs/promises';
 import { formatWhen } from '../ai/commands.service';
 import { config } from '../config';
@@ -173,7 +173,26 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
     await this.db.query(`delete from sessions where expires_at < now() - interval '7 days' or revoked_at < now() - interval '7 days'`);
     await this.db.query(`delete from ai_commands where status in ('proposed', 'cancelled') and created_at < now() - interval '7 days'`);
     // 미리보기만 하고 표로 만들지 않은 업로드는 하루 뒤에 지운다.
-    const stale = await this.db.query<{ id: string; storage_path: string }>(`delete from uploads where table_id is null and created_at < now() - interval '1 day' returning id, storage_path`);
+    const stale = await this.db.query<{ id: string; storage_path: string }>(
+      `delete from uploads where table_id is null and kind <> 'doc_file' and created_at < now() - interval '1 day' returning id, storage_path`,
+    );
     for (const u of stale) if (u.storage_path) await unlink(u.storage_path).catch(() => undefined);
+    // 공문함: 끝낸 지 DOC_KEEP_DAYS 가 지난 공문의 원본 파일은 지운다(목록·요약·뽑은 글은 남김 — 세 모델 합의 B)
+    const oldDocs = await this.db.query<{ id: string; storage_path: string }>(
+      `delete from uploads u using official_doc_files f, official_docs d
+        where u.kind = 'doc_file' and f.upload_id = u.id and d.id = f.doc_id and d.status = 'done' and d.done_at < now() - make_interval(days => $1)
+        returning u.id, u.storage_path`,
+      [DOC_KEEP_DAYS],
+    );
+    for (const u of oldDocs) if (u.storage_path) await unlink(u.storage_path).catch(() => undefined);
+    // 휴지통에서 비울 공문은 원본 파일부터 지운다(코덱스 검토 — 디스크에 남지 않게)
+    const trashed = await this.db.query<{ id: string; storage_path: string }>(
+      `delete from uploads u using official_doc_files f, official_docs d
+        where u.kind = 'doc_file' and f.upload_id = u.id and d.id = f.doc_id and d.deleted_at is not null and d.deleted_at < now() - make_interval(days => $1)
+        returning u.id, u.storage_path`,
+      [TRASH_DAYS],
+    );
+    for (const u of trashed) if (u.storage_path) await unlink(u.storage_path).catch(() => undefined);
+    await this.db.query(`delete from official_docs where deleted_at is not null and deleted_at < now() - make_interval(days => $1)`, [TRASH_DAYS]);
   }
 }

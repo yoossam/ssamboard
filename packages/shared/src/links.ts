@@ -5,7 +5,15 @@
  */
 
 // shared 는 DOM 타입 없이 묶는다 — URL 은 브라우저·Node 모두에 있다(필요한 것만 적는다)
-declare const URL: new (s: string) => { protocol: string; hostname: string; pathname: string; username: string; password: string; searchParams: { get(name: string): string | null }; toString(): string };
+declare const URL: new (s: string) => {
+  protocol: string;
+  hostname: string;
+  pathname: string;
+  username: string;
+  password: string;
+  searchParams: { get(name: string): string | null };
+  toString(): string;
+};
 
 export const LINK_KINDS = ['canva', 'slides', 'docs', 'sheets', 'forms', 'drive', 'youtube', 'tuilders', 'padlet', 'thinkerbell', 'kahoot', 'edunet', 'iscream', 'web'] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];

@@ -48,3 +48,12 @@ describe('완료 뒤 남은 일', () => {
     assert.deepEqual(followUps({ ...base, status: 'cancelled' }, now), []);
   });
 });
+
+describe('바깥 파일 남은 일', () => {
+  it('누구나 편집 시트는 닫으라고, 되돌렸으면 남아 있다고', () => {
+    const ext = [{ label: '구글 시트 "동의서"', url: 'https://docs.google.com/spreadsheets/d/x', share: 'edit' as const }];
+    assert.match(followUps({ ...base, externals: ext })[0].text, /공유를 닫으세요/);
+    assert.match(followUps({ ...base, status: 'undone', externals: ext })[0].text, /남아 있어요/);
+    assert.deepEqual(followUps({ ...base, externals: [{ ...ext[0], share: 'private' }] }), []);
+  });
+});

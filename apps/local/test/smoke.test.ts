@@ -46,7 +46,7 @@ test('서버 코드가 브라우저 틀(PGlite)에서 그대로 돈다', async (
   assert.deepEqual(r.upload.header, ['이름', '점수']);
   assert.equal(r.tableStatus, 201);
   assert.equal(r.rows, 2);
-  assert.equal(r.exportTables, 17); // 구글 문서 공유 링크(shares)도 옮긴다
+  assert.equal(r.exportTables, 21); // 공유 링크(shares)·사업 카드(projects·project_logs)·공문함(official_docs·official_doc_files)도 옮긴다
   assert.deepEqual(r.connectors, []);
   assert.match(r.connectNoGoogle, /구글로 로그인해야/);
   assert.match(r.webhook, /웹훅을 쓸 수 없습니다/);

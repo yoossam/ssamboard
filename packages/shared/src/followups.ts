@@ -29,6 +29,11 @@ export function followUps(cmd: CommandDto, now = Date.now()): FollowUp[] {
       if (s.revoked || !s.snapshot) continue;
       out.push({ kind: 'snapshot', text: `공유 "${s.title}"는 만든 때의 사본 — 보드를 고쳤으면 다시 공유하세요` });
     }
+  // 바깥(구글)에 만든 시트·문서·슬라이드 — 누구나 편집으로 연 것은 닫으라고, 되돌렸으면 남아 있다고
+  for (const x of cmd.externals ?? []) {
+    if (cmd.status === 'undone') out.push({ kind: 'external', text: `되돌렸지만 ${x.label}은(는) 구글 드라이브에 남아 있어요` });
+    else if (applied && x.share === 'edit') out.push({ kind: 'external', text: `${x.label} — 링크 있는 누구나 편집할 수 있어요. 수합이 끝나면 공유를 닫으세요` });
+  }
   // 바깥(구글)에 만든 것은 쌤보드 되돌리기로 지워지지 않는다
   if (cmd.steps.some((s) => s.tool === 'create_form'))
     out.push({ kind: 'external', text: cmd.status === 'undone' ? '되돌렸지만 구글 설문지는 구글 드라이브에 남아 있어요' : '구글 설문 — 응답을 다 받았으면 구글 설문에서 응답 받기를 끄세요' });

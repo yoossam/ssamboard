@@ -1,3 +1,5 @@
+import { DocsService } from '../docs/docs.service';
+import { ProjectsService } from '../projects/projects.service';
 import { boardKind } from '../common/board-context';
 import { config } from '../config';
 import { QuizzesService, quizAvailable } from '../quizzes/quizzes.service';
@@ -59,6 +61,14 @@ import {
   type MenuItemDto,
   type NotiShow,
   type TaskFilter,
+  COLUMN_TYPES,
+  checkPage,
+  type PageSpec,
+  checkProjectFields,
+  DOC_STATUSES,
+  DOC_STATUS_LABEL,
+  type DocStatus,
+  checkApiSpec,
 } from '@jarvis/shared';
 import type { UserRow } from '../auth/auth.types';
 import { BoardsService } from '../boards/boards.service';
@@ -84,9 +94,9 @@ export interface StoredStep {
   preview?: TablePreview;
 }
 
-type Entity = 'tasks' | 'events' | 'blocks' | 'data_tables' | 'notifications' | 'menu_items' | 'shares' | 'memories' | 'quizzes';
+type Entity = 'tasks' | 'events' | 'blocks' | 'data_tables' | 'notifications' | 'menu_items' | 'shares' | 'memories' | 'quizzes' | 'projects' | 'project_logs' | 'official_docs';
 /** 되돌리기 SQL 에 표 이름으로 들어가는 값 — 기록은 가져오기 파일에서 올 수도 있어 이 목록만 받는다(2026-11-27 코덱스 검토). */
-const ENTITIES: readonly string[] = ['tasks', 'events', 'blocks', 'data_tables', 'notifications', 'menu_items', 'shares', 'memories', 'quizzes'];
+const ENTITIES: readonly string[] = ['tasks', 'events', 'blocks', 'data_tables', 'notifications', 'menu_items', 'shares', 'memories', 'quizzes', 'projects', 'project_logs', 'official_docs'];
 type Change =
   | { kind: 'created'; entity: Entity; id: string; label: string }
   | {
@@ -104,7 +114,9 @@ type Change =
       before?: Record<string, any>;
     }
   | { kind: 'rows_added'; table_id: string; count: number; label: string }
-  | { kind: 'file_made'; upload_id: string; name: string; label: string };
+  | { kind: 'file_made'; upload_id: string; name: string; label: string }
+  /** 바깥(구글)에 만든 파일 — 되돌리기로 지워지지 않는다. 처리 결과에 주소·공개 범위를 보인다(2026-11-29) */
+  | { kind: 'external'; label: string; url: string; share: 'private' | 'view' | 'edit' };
 
 export type Prepared = { ok: true; step: StoredStep } | { ok: false; error: string };
 
@@ -187,18 +199,26 @@ export class CommandsService {
     private readonly memory: MemoryService,
     private readonly files: FilesService,
     private readonly quizzes: QuizzesService,
+    private readonly projects: ProjectsService,
+    private readonly docs: DocsService,
   ) {}
 
   /** 화면 블록이 받을 자료 정의를 확인한다. 표 자료면 그 표가 이 사용자의 것인지와 query까지 본다. */
   private async prepareViewData(uid: string, input: unknown): Promise<{ ok: true; data: ViewData; label: string } | { ok: false; error: string }> {
     const wanted = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
     const table = wanted.kind === 'table' && isUuid(wanted.table_id) ? await this.tables.get(uid, wanted.table_id as string) : null;
-    const checked = checkViewData(input, (id) => (table && table.id === id ? table.schema : null));
+    const apis = wanted.kind === 'api' ? await this.connectors.apiConnections(uid) : [];
+    const checked = checkViewData(
+      input,
+      (id) => (table && table.id === id ? table.schema : null),
+      (id) => apis.find((a) => a.id === id) ?? null,
+    );
     if (!checked.ok) return checked;
+    const api = checked.data.kind === 'api' ? apis.find((a) => a.id === (checked.data as { connection_id: string }).connection_id) : null;
     return {
       ok: true,
       data: checked.data,
-      label: checked.data.kind === 'table' ? `표 "${table!.name}"` : VIEW_DATA_LABEL[checked.data.kind],
+      label: checked.data.kind === 'table' ? `표 "${table!.name}"` : api ? `API "${api.name}" ${(checked.data as { path: string }).path}` : VIEW_DATA_LABEL[checked.data.kind],
     };
   }
 
@@ -475,6 +495,185 @@ export class CommandsService {
               total: rows.length,
             },
           },
+        };
+      }
+      case 'create_api_connection': {
+        if (config.shareMode === 'drive') return fail('바깥 API 연결은 서버판에서만 됩니다. 사용자에게 그렇게 안내하세요.');
+        const name = text(input.name, 40);
+        if (!name) return fail('name 이 필요합니다.');
+        const c = checkApiSpec(input);
+        if (!c.ok) return fail(c.error);
+        return {
+          ok: true,
+          step: {
+            tool,
+            input: { name, spec: c.spec },
+            title: 'API 연결 만들기',
+            detail: `${name} · ${c.spec.base_url} · 허용 경로 ${c.spec.paths.join(', ')} · 열쇠: ${c.spec.auth.kind === 'none' ? '없음' : `${c.spec.auth.kind}${c.spec.auth.name ? `(${c.spec.auth.name})` : ''} — 승인 뒤 설정 → 연결에서 직접 넣음`} · GET 만`,
+          },
+        };
+      }
+      case 'update_doc': {
+        if (!isUuid(input.id)) return fail('id가 잘못됐습니다. list_docs로 확인하세요.');
+        const d = await this.docs.get(uid, input.id);
+        if (!d) return fail('그런 공문이 없습니다. list_docs로 확인하세요.');
+        const patch: Record<string, unknown> = { id: d.id };
+        const notes: string[] = [];
+        if (typeof input.summary === 'string' && input.summary.trim()) notes.push(`요약 ${(patch.summary = input.summary.trim().slice(0, 8000)).length}자`);
+        if (typeof input.status === 'string' && (DOC_STATUSES as readonly string[]).includes(input.status)) notes.push(`상태 → ${DOC_STATUS_LABEL[(patch.status = input.status) as DocStatus]}`);
+        if (typeof input.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.deadline)) notes.push(`마감 → ${(patch.deadline = input.deadline)}`);
+        if (notes.length === 0) return fail('바꿀 내용이 없습니다(summary·status·deadline).');
+        return { ok: true, step: { tool, input: patch, title: '공문 정리', detail: `${d.title} · ${notes.join(' · ')}` } };
+      }
+      case 'create_project': {
+        const name = text(input.name, 100);
+        if (!name) return fail('name(사업 이름)이 필요합니다.');
+        const f = checkProjectFields(input.fields);
+        if (!f.ok) return fail(f.error);
+        const noEvidence = f.fields.filter((x) => x.value && !x.evidence).length;
+        return {
+          ok: true,
+          step: {
+            tool,
+            input: { name, summary: String(input.summary ?? '').slice(0, 4000), fields: f.fields, place_block: input.place_block !== false },
+            title: '사업 카드 만들기',
+            detail: `${name} · 항목 ${f.fields.length}개(${f.fields
+              .slice(0, 4)
+              .map((x) => `${x.label}: ${x.value || '빈칸'}`)
+              .join(' / ')}${f.fields.length > 4 ? ' …' : ''})${noEvidence ? ` · 근거 없는 값 ${noEvidence}개 — 확인하세요` : ''}`,
+          },
+        };
+      }
+      case 'update_project':
+      case 'add_project_log': {
+        if (!isUuid(input.id)) return fail('id가 잘못됐습니다. list_projects로 확인하세요.');
+        const p = await this.projects.get(uid, input.id);
+        if (!p) return fail('그런 사업이 없습니다. list_projects로 확인하세요.');
+        if (tool === 'add_project_log') {
+          const body = String(input.text ?? '').trim();
+          if (!body) return fail('text(기록 내용)가 필요합니다.');
+          const on = typeof input.on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.on) ? input.on : undefined;
+          return {
+            ok: true,
+            step: { tool, input: { id: p.id, on, text: body.slice(0, 4000) }, title: '사업 기록 더하기', detail: `${p.name} · ${on ?? '오늘'} · ${body.slice(0, 80)}${body.length > 80 ? '…' : ''}` },
+          };
+        }
+        const f = input.fields === undefined ? null : checkProjectFields(input.fields);
+        if (f && !f.ok) return fail(f.error);
+        const patch: Record<string, unknown> = { id: p.id };
+        const notes: string[] = [];
+        if (text(input.name, 100)) notes.push(`이름 → ${(patch.name = text(input.name, 100))}`);
+        if (typeof input.summary === 'string') notes.push(`요약 ${(patch.summary = input.summary.slice(0, 4000)).length}자`);
+        if (f && f.ok) notes.push(`항목 ${(patch.fields = f.fields).length}개`);
+        if (input.status === 'done' || input.status === 'active') notes.push((patch.status = input.status) === 'done' ? '끝남으로' : '진행 중으로');
+        if (notes.length === 0) return fail('바꿀 내용이 없습니다.');
+        return { ok: true, step: { tool, input: patch, title: '사업 카드 고치기', detail: `${p.name} · ${notes.join(' · ')}` } };
+      }
+      case 'create_page': {
+        const title = text(input.title, 100);
+        if (!title) return fail('title 이 필요합니다.');
+        const c = checkPage(input);
+        if (!c.ok) return fail(c.error);
+        const at = hint(input.position);
+        return {
+          ok: true,
+          step: {
+            tool,
+            input: { title, page: c.page, position: at },
+            title: '안내 페이지 만들기',
+            detail: `${title} · 본문 ${c.page.body.length.toLocaleString()}자 · 링크 ${c.page.links.length}개 · 초안(게시 전에는 바깥에 안 보임)`,
+          },
+        };
+      }
+      case 'update_page':
+      case 'publish_page': {
+        if (!isUuid(input.id)) return fail('id가 잘못됐습니다. get_board로 확인하세요.');
+        const b = await this.boards.getBlock(uid, input.id);
+        if (!b || b.type !== 'page') return fail('그런 안내 페이지 블록이 없습니다. get_board 에서 type 이 page 인 블록을 확인하세요.');
+        const cur = (b.config.page ?? { body: '', links: [], contact: '' }) as PageSpec;
+        if (tool === 'publish_page') {
+          if (!cur.body.trim() && cur.links.length === 0) return fail('초안이 비어 있어 게시할 것이 없습니다.');
+          return {
+            ok: true,
+            step: {
+              tool,
+              input: { id: b.id },
+              title: '안내 페이지 게시',
+              detail: `${b.title} · 지금 초안을 바깥 공유 링크에 보이게 함(본문 ${cur.body.length.toLocaleString()}자 · 링크 ${cur.links.length}개)`,
+            },
+          };
+        }
+        const next = {
+          body: typeof input.body === 'string' ? input.body : cur.body,
+          links: Array.isArray(input.links) ? input.links : cur.links,
+          contact: typeof input.contact === 'string' ? input.contact : cur.contact,
+        };
+        const c = checkPage(next);
+        if (!c.ok) return fail(c.error);
+        const notes = [
+          input.body !== undefined ? `본문 ${c.page.body.length.toLocaleString()}자` : '',
+          input.links !== undefined ? `링크 ${c.page.links.length}개` : '',
+          input.contact !== undefined ? '문의' : '',
+        ].filter(Boolean);
+        if (notes.length === 0) return fail('바꿀 내용이 없습니다.');
+        return { ok: true, step: { tool, input: { id: b.id, page: c.page }, title: '안내 페이지 고치기', detail: `${b.title} · ${notes.join(' · ')} · 초안만(게시본은 그대로)` } };
+      }
+      case 'create_sheet':
+      case 'create_doc':
+      case 'create_slides': {
+        if (!(await this.connectors.googleConnector(uid))) return fail('Google 이 연결돼 있지 않습니다. 설정 → 연결에서 Google 을 먼저 연결해야 한다고 사용자에게 안내하세요.');
+        const title = text(input.title, 100);
+        if (!title) return fail('title 이 필요합니다.');
+        const at = hint(input.position);
+        if (tool === 'create_sheet') {
+          const cols = Array.isArray(input.columns) ? input.columns : [];
+          const columns = cols
+            .map((c: any) => ({ name: text(c?.name, 60), type: (COLUMN_TYPES as readonly string[]).includes(c?.type) ? c.type : 'text' }))
+            .filter((c: { name: string }) => c.name)
+            .slice(0, 30);
+          if (columns.length === 0) return fail('columns(칸 이름)가 필요합니다.');
+          if (new Set(columns.map((c: { name: string }) => c.name)).size !== columns.length) return fail('칸 이름이 겹칩니다.');
+          const share = input.share === 'edit' || input.share === 'view' ? input.share : 'private';
+          const shareLabel = share === 'edit' ? '⚠ 링크 있는 누구나 편집(서로의 입력을 보고 고칠 수 있음)' : share === 'view' ? '링크 있는 누구나 보기' : '나만(비공개)';
+          return {
+            ok: true,
+            step: {
+              tool,
+              input: { title, columns, share, place_block: input.place_block !== false, position: at },
+              title: '수합 시트 만들기',
+              detail: `${title} · 칸 ${columns.length}개(${columns
+                .slice(0, 4)
+                .map((c: { name: string }) => c.name)
+                .join(', ')}${columns.length > 4 ? ' …' : ''}) · 공개: ${shareLabel} · 15분마다 표로 읽음`,
+            },
+          };
+        }
+        if (tool === 'create_doc') {
+          const sections = (Array.isArray(input.sections) ? input.sections : [])
+            .map((s: any) => ({ ...(text(s?.heading, 200) ? { heading: text(s.heading, 200) } : {}), text: String(s?.text ?? '').slice(0, 20_000) }))
+            .filter((s: { text: string; heading?: string }) => s.text || s.heading)
+            .slice(0, 60);
+          if (sections.length === 0) return fail('sections(내용)가 필요합니다.');
+          const chars = sections.reduce((n: number, s: { text: string }) => n + s.text.length, 0);
+          return {
+            ok: true,
+            step: { tool, input: { title, sections, position: at }, title: '구글 문서 만들기', detail: `${title} · 단락 ${sections.length}개 · ${chars.toLocaleString()}자 · 비공개` },
+          };
+        }
+        const slides = (Array.isArray(input.slides) ? input.slides : [])
+          .map((s: any) => ({
+            title: text(s?.title, 200),
+            bullets: (Array.isArray(s?.bullets) ? s.bullets : [])
+              .map((b: unknown) => String(b ?? '').slice(0, 300))
+              .filter(Boolean)
+              .slice(0, 10),
+          }))
+          .filter((s: { title: string }) => s.title)
+          .slice(0, 20);
+        if (slides.length === 0) return fail('slides 가 필요합니다.');
+        return {
+          ok: true,
+          step: { tool, input: { title, subtitle: text(input.subtitle, 200), slides, position: at }, title: '구글 슬라이드 만들기', detail: `${title} · 표지 + ${slides.length}쪽 · 비공개` },
         };
       }
       case 'create_form': {
@@ -816,6 +1015,9 @@ export class CommandsService {
       })),
       skipped: row.skipped ?? [],
       ...(files.length > 0 && row.status === 'applied' ? { files } : {}),
+      ...((row.changes ?? []).some((c) => c?.kind === 'external')
+        ? { externals: (row.changes ?? []).filter((c): c is Extract<Change, { kind: 'external' }> => c?.kind === 'external').map((c) => ({ label: c.label, url: c.url, share: c.share })) }
+        : {}),
     };
   }
 
@@ -1176,6 +1378,102 @@ export class CommandsService {
         }
         return out;
       }
+      case 'create_api_connection': {
+        const made = await this.connectors.createApiConnection(uid, i.name, i.spec, null, q);
+        await this.notifications.notify(
+          uid,
+          {
+            source: 'system',
+            title: `API 연결을 만들었습니다: ${made.name}`,
+            body: made.auth.kind === 'none' ? '열쇠 없이 부를 수 있습니다.' : '설정 → 연결에서 이 연결의 열쇠를 넣어 주세요(PIN 필요). 열쇠는 AI 에게 말하지 마세요.',
+            priority: 'info',
+          },
+          q,
+        );
+        return [{ kind: 'external', label: `API 연결 "${made.name}"`, url: made.base_url, share: 'private' }];
+      }
+      case 'update_doc': {
+        const before = await q.one<{ title: string; summary: string; status: string; deadline: string | null; done_at: Date | null; updated_at: Date }>(
+          "select title, summary, status, to_char(deadline, 'YYYY-MM-DD') as deadline, done_at, updated_at from official_docs where id = $1 and user_id = $2 and deleted_at is null for update",
+          [i.id, uid],
+        );
+        if (!before) bad('공문이 없어졌습니다.');
+        await this.docs.update(uid, i.id, { summary: i.summary, status: i.status, deadline: i.deadline }, q);
+        return [{ kind: 'updated', entity: 'official_docs', id: i.id, label: `공문 "${before!.title}"`, before: before! }];
+      }
+      case 'create_project': {
+        const made = await this.projects.create(uid, { name: i.name, summary: i.summary, fields: i.fields }, q, commandId);
+        const out: Change[] = [{ kind: 'created', entity: 'projects', id: made.id, label: `사업 "${i.name}"` }];
+        // 보드에 사업 블록이 없으면 하나 놓는다
+        if (i.place_block && !(await q.one("select 1 as hit from blocks where user_id = $1 and board_id = $2 and type = 'projects' and deleted_at is null", [uid, boardId]))) {
+          const b = await this.boards.createBlock(uid, { type: 'projects', title: '사업 카드' }, q, commandId, boardId);
+          out.push({ kind: 'created', entity: 'blocks', id: b.id, label: `블록 "${b.title}"` });
+        }
+        return out;
+      }
+      case 'update_project': {
+        const before = await q.one<{ name: string; summary: string; fields: unknown; status: string; updated_at: Date }>(
+          'select name, summary, fields, status, updated_at from projects where id = $1 and user_id = $2 and deleted_at is null for update',
+          [i.id, uid],
+        );
+        if (!before) bad('고치려는 사업이 없어졌습니다.');
+        await this.projects.update(uid, i.id, { name: i.name, summary: i.summary, fields: i.fields, status: i.status }, q);
+        return [{ kind: 'updated', entity: 'projects', id: i.id, label: `사업 "${before!.name}"`, before: before! }];
+      }
+      case 'add_project_log': {
+        const made = await this.projects.addLog(uid, i.id, { on: i.on, text: i.text }, q, commandId);
+        return [{ kind: 'created', entity: 'project_logs', id: made.id, label: '사업 기록' }];
+      }
+      case 'create_page': {
+        const b = await this.boards.createBlock(uid, { type: 'page', title: i.title, config: { page: i.page }, hint: i.position }, q, commandId, boardId);
+        return [{ kind: 'created', entity: 'blocks', id: b.id, label: `안내 페이지 "${b.title}"` }];
+      }
+      case 'update_page':
+      case 'publish_page': {
+        const before = await q.one<{ title: string; pinned: boolean; layout_lg: GridPos; config: Record<string, any>; updated_at: Date; type: string }>(
+          "select title, pinned, layout_lg, config, updated_at, type from blocks where id = $1 and user_id = $2 and deleted_at is null and type = 'page' for update",
+          [i.id, uid],
+        );
+        if (!before) bad('안내 페이지 블록이 없어졌습니다.');
+        const config = step.tool === 'update_page' ? { page: i.page } : { published: { ...((before!.config.page ?? { body: '', links: [], contact: '' }) as PageSpec), at: new Date().toISOString() } };
+        await this.boards.updateBlock(uid, i.id, { config }, q);
+        return [{ kind: 'updated', entity: 'blocks', id: i.id, label: `안내 페이지 "${before!.title}"${step.tool === 'publish_page' ? ' 게시' : ''}`, before: before! }];
+      }
+      case 'create_sheet': {
+        // Google 에 시트를 만든다. 되돌리기는 표와 블록만 휴지통으로 — 시트는 드라이브에 남는다.
+        const made = await this.connectors.createSheet(uid, { title: i.title, columns: i.columns, share: i.share }, q, commandId);
+        const out: Change[] = [{ kind: 'created', entity: 'data_tables', id: made.table.id, label: `수합 시트 "${i.title}"의 표` }];
+        if (i.place_block) {
+          const b = await this.boards.createBlock(uid, { type: 'table', title: made.table.name, source_table_id: made.table.id, hint: i.position }, q, commandId, boardId);
+          out.push({ kind: 'created', entity: 'blocks', id: b.id, label: `블록 "${b.title}"` });
+        }
+        const shareNote =
+          i.share === 'private'
+            ? '나만 볼 수 있습니다. 나눠 주려면 시트의 공유 단추에서 범위를 정하세요.'
+            : made.shared
+              ? i.share === 'edit'
+                ? '링크 있는 누구나 입력할 수 있습니다. 수합이 끝나면 공유를 닫으세요.'
+                : '링크 있는 누구나 볼 수 있습니다.'
+              : '링크 공개는 막혔습니다(학교 계정 정책일 수 있음). 시트의 공유 단추에서 직접 정하세요.';
+        await this.notifications.notify(
+          uid,
+          { source: 'google_sheets', title: `수합 시트를 만들었습니다: ${i.title}`, body: `주소: ${made.url}\n${shareNote}`, priority: 'info', ref: { table_id: made.table.id } },
+          q,
+        );
+        out.push({ kind: 'external', label: `구글 시트 "${i.title}"`, url: made.url, share: made.shared ? i.share : 'private' });
+        return out;
+      }
+      case 'create_doc':
+      case 'create_slides': {
+        const made = step.tool === 'create_doc' ? await this.connectors.createDoc(uid, i.title, i.sections, q) : await this.connectors.createSlides(uid, i.title, i.subtitle ?? '', i.slides, q);
+        const checked = checkLinkItems([{ title: i.title, url: made.url, student: false }]);
+        const items = checked.ok ? checked.items : [];
+        const b = await this.boards.createBlock(uid, { type: 'links', title: step.tool === 'create_doc' ? '만든 문서' : '만든 슬라이드', config: { items }, hint: i.position }, q, commandId, boardId);
+        return [
+          { kind: 'created', entity: 'blocks', id: b.id, label: `블록 "${b.title}"` },
+          { kind: 'external', label: `${step.tool === 'create_doc' ? '구글 문서' : '구글 슬라이드'} "${i.title}"`, url: made.url, share: 'private' },
+        ];
+      }
       case 'create_form': {
         // Google 에 설문지를 만든다. 이 한 걸음은 되돌릴 수 없다(되돌리기는 표와 블록만 휴지통으로 보낸다).
         const { table, form } = await this.connectors.createForm(uid, i.spec as FormSpec, q, commandId);
@@ -1403,6 +1701,8 @@ export class CommandsService {
       };
 
       for (const change of [...cmd!.changes].reverse()) {
+        // 바깥(구글)에 만든 파일은 쌤보드가 지우지 않는다 — 처리 결과의 남은 일로 알린다
+        if (change.kind === 'external') continue;
         // 고친 파일은 원본을 건드리지 않았으니 만든 파일만 치운다
         if (change.kind === 'file_made') {
           // 기록을 지우면 하루 뒤 정리가 디스크 파일을 못 찾는다 — 내려받기만 막고 정리는 일꾼에게(코덱스 검토)
@@ -1531,6 +1831,26 @@ export class CommandsService {
               [change.id, uid, b.title, b.pinned, json(b.layout_lg), was, b.config ? json(b.config) : null],
             );
           else if (change.entity === 'notifications') await q.query('update notifications set status = $3 where id = $1 and user_id = $2', [change.id, uid, b.status]);
+          else if (change.entity === 'official_docs')
+            await q.query('update official_docs set summary = $3, status = $4, deadline = $5::date, done_at = $6, updated_at = coalesce($7::timestamptz, updated_at) where id = $1 and user_id = $2', [
+              change.id,
+              uid,
+              b.summary,
+              b.status,
+              b.deadline,
+              b.done_at,
+              was,
+            ]);
+          else if (change.entity === 'projects')
+            await q.query('update projects set name = $3, summary = $4, fields = $5::jsonb, status = $6, updated_at = coalesce($7::timestamptz, updated_at) where id = $1 and user_id = $2', [
+              change.id,
+              uid,
+              b.name,
+              b.summary,
+              json(b.fields ?? []),
+              b.status,
+              was,
+            ]);
         }
       }
       await q.query(`update ai_commands set status = 'undone', undone_at = now(), skipped = $3::jsonb where id = $1 and user_id = $2`, [id, uid, json(skipped)]);

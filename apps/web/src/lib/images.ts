@@ -51,15 +51,13 @@ export async function shrinkImage(file: File): Promise<AttachedImage> {
   return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, preview, media_type: 'image/jpeg', data: preview.slice(preview.indexOf(',') + 1) };
 }
 
-
 // ── 이미지가 아닌 첨부 파일(2026-11-27) ─────────────────────────────────────────
 // PDF 는 그대로, 한글(HWPX)·워드·엑셀·파워포인트·글 파일은 서버가 글로 바꿔 AI 에 자료로 준다(apps/api/src/ai/attachments.ts).
 export const MAX_FILES = 5;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const FILE_ACCEPT = 'image/*,.pdf,.hwpx,.docx,.xlsx,.pptx,.txt,.csv,.tsv,.md,.json,.hwp,.doc,.xls,.ppt';
-const READABLE = /\.(pdf|hwpx|docx|xlsx|pptx|txt|csv|tsv|md|json)$/i;
+const READABLE = /\.(pdf|hwp|hwpx|docx|xlsx|pptx|txt|csv|tsv|md|json)$/i;
 const OLD_FORMAT: Record<string, string> = {
-  hwp: 'HWP(한글) 파일은 바로 읽을 수 없어요. 한글에서 PDF 나 HWPX 로 저장해 첨부해 주세요.',
   doc: '옛 워드(DOC) 파일은 PDF 나 DOCX 로 저장해 첨부해 주세요.',
   xls: '옛 엑셀(XLS) 파일은 XLSX 나 CSV 로 저장해 첨부해 주세요.',
   ppt: '옛 파워포인트(PPT) 파일은 PDF 나 PPTX 로 저장해 첨부해 주세요.',

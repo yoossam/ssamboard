@@ -250,6 +250,19 @@ body.react-draggable-transparent-selection .view-frame {
 .anim-fade {
   animation: fade 0.15s ease-out;
 }
+/* 음성 입력 '듣고 있어요' 점(2026-11-29) */
+@keyframes voice-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+.voice-dot {
+  animation: voice-pulse 1s ease-in-out infinite;
+}
 /* 승인 뒤 바뀐 블록 강조(2026-11-28 UX 토론 J) — 몇 초 동안 보라 고리가 두어 번 숨 쉰다 */
 @keyframes flash-ring {
   0%,

@@ -20,11 +20,15 @@ export type Panel =
   | { kind: 'share'; blockId: string }
   | { kind: 'task'; taskId?: string }
   | { kind: 'event'; eventId?: string }
-  | { kind: 'results' }
+  | { kind: 'results'; only?: 'proposed' }
   | { kind: 'quiz'; quizId: string }
   | { kind: 'tuilders'; blockId: string }
   | { kind: 'abilities' }
-  | { kind: 'menu-drawer' };
+  | { kind: 'menu-drawer' }
+  | { kind: 'page-edit'; blockId: string }
+  | { kind: 'project'; projectId: string }
+  | { kind: 'doc'; docId: string }
+  | { kind: 'doc-upload' };
 
 export type SettingsTab = 'general' | 'menu' | 'memory' | 'security' | 'connect' | 'devices' | 'drive' | 'data';
 export type AiLayout = 'modal' | 'panel';

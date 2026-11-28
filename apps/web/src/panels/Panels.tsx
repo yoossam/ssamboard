@@ -1,3 +1,7 @@
+import { BoardBgPicker } from '../board/boardStyle';
+import { DocPanel, DocUploadPanel } from '../board/docs';
+import { ProjectPanel } from '../board/projects';
+import { PageEditPanel } from '../board/page';
 import { addBlockOfType } from '../board/quickadd';
 import { trackUse } from '../lib/usage';
 import { MenuDrawer } from '../menu/menu';
@@ -149,6 +153,9 @@ function MorePanel() {
         )}
         {!LOCAL_TRACK && <Tile icon="lock" label="지금 잠그기" onClick={lock} />}
         <Tile icon="logout" label="로그아웃" onClick={logout} />
+      </div>
+      <div className="mt-3 rounded-xl border p-3">
+        <BoardBgPicker />
       </div>
       <p className="mt-3 truncate text-center text-xs text-sub">{email}</p>
     </Sheet>
@@ -750,7 +757,7 @@ function PanelView({ panel }: { panel: Panel }) {
     case 'settings':
       return <SettingsPanel initialTab={panel.tab} />;
     case 'results':
-      return <ResultsPanel />;
+      return <ResultsPanel only={panel.only} />;
     case 'quiz':
       return <QuizScreen quizId={panel.quizId} />;
     case 'tuilders':
@@ -759,6 +766,14 @@ function PanelView({ panel }: { panel: Panel }) {
       return <AbilitiesPanel />;
     case 'menu-drawer':
       return <MenuDrawer />;
+    case 'page-edit':
+      return <PageEditPanel blockId={panel.blockId} />;
+    case 'project':
+      return <ProjectPanel projectId={panel.projectId} />;
+    case 'doc':
+      return <DocPanel docId={panel.docId} />;
+    case 'doc-upload':
+      return <DocUploadPanel />;
     default:
       return null;
   }

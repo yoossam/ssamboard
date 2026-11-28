@@ -479,4 +479,73 @@ alter table llm_runs add column cache_write_tokens int not null default 0;
     name: '016_menu_pinned',
     sql: /* sql */ `alter table menu_items add column pinned boolean not null default false;`,
   },
+  {
+    // 사업 카드(2026-11-29 학교 업무 흐름 ②): 사업 하나 = 계획에서 뽑은 항목(근거와 함께) + 진행 기록. 보고서는 기록만 근거로.
+    name: '017_projects',
+    sql: /* sql */ `
+create table projects (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  name text not null,
+  summary text not null default '',
+  fields jsonb not null default '[]',
+  status text not null default 'active' check (status in ('active', 'done')),
+  command_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+create index projects_user on projects(user_id) where deleted_at is null;
+create table project_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  project_id uuid not null references projects(id) on delete cascade,
+  on_date date not null,
+  text text not null,
+  command_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+create index project_logs_project on project_logs(project_id, on_date) where deleted_at is null;
+`,
+  },
+  {
+    // 공문함(2026-11-29 학교 업무 흐름 ①): 공문과 붙임(원본은 uploads kind='doc_file', 뽑은 글은 여기에). request_id 로 같은 공문 두 번 받기를 막는다.
+    name: '018_official_docs',
+    sql: /* sql */ `
+create table official_docs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  title text not null,
+  sender text not null default '',
+  doc_no text not null default '',
+  received_on date,
+  deadline date,
+  body text not null default '',
+  summary text not null default '',
+  status text not null default 'new' check (status in ('new', 'read', 'doing', 'done')),
+  source text not null default 'upload' check (source in ('upload', 'inbox')),
+  request_id text,
+  done_at timestamptz,
+  command_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+create unique index official_docs_request on official_docs(user_id, request_id) where request_id is not null;
+create index official_docs_user on official_docs(user_id, created_at) where deleted_at is null;
+create table official_doc_files (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  doc_id uuid not null references official_docs(id) on delete cascade,
+  upload_id uuid,
+  name text not null,
+  size int not null default 0,
+  text text,
+  created_at timestamptz not null default now()
+);
+create index official_doc_files_doc on official_doc_files(doc_id);
+`,
+  },
 ];

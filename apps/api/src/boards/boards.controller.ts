@@ -17,6 +17,8 @@ import {
   TASK_FILTERS,
   checkLinkItems,
   isHexColor,
+  checkPage,
+  type PageSpec,
 } from '@jarvis/shared';
 import type { Response } from 'express';
 import { Auth, type AuthCtx } from '../auth/auth.types';
@@ -48,6 +50,17 @@ function checkConfig(config: Record<string, any> | undefined): Record<string, an
   if (config.title_color !== undefined && !(TITLE_COLORS as readonly unknown[]).includes(config.title_color) && !isHexColor(config.title_color)) bad('제목 색이 잘못됐습니다.');
   if (config.color !== undefined && !(MEMO_COLORS as readonly unknown[]).includes(config.color) && !isHexColor(config.color)) bad('종이 색이 잘못됐습니다.');
   if (config.text !== undefined && (typeof config.text !== 'string' || config.text.length > 20_000)) bad('글은 20,000자까지입니다.');
+  // 안내 페이지: 초안(page)과 게시본(published)은 같은 틀(https 링크·글자만 — @jarvis/shared page.ts)
+  if (config.page !== undefined) {
+    const c = checkPage(config.page);
+    if (!c.ok) bad(c.error);
+    config = { ...config, page: (c as { page: PageSpec }).page };
+  }
+  if (config.published !== undefined && config.published !== null) {
+    const c = checkPage(config.published);
+    if (!c.ok) bad(c.error);
+    config = { ...config, published: { ...(c as { page: PageSpec }).page, at: new Date().toISOString() } };
+  }
   // 할 일·일정·알림 블록의 보여 줄 내용(@jarvis/shared blockview.ts)
   if (config.task_filter !== undefined && !(TASK_FILTERS as readonly unknown[]).includes(config.task_filter)) bad('할 일 보기 방식이 잘못됐습니다.');
   if (config.event_days !== undefined && !(EVENT_DAYS as readonly unknown[]).includes(config.event_days)) bad('일정 기간이 잘못됐습니다.');

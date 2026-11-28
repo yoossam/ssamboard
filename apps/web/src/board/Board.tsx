@@ -1,3 +1,4 @@
+import { VoiceButton } from '../ai/Voice';
 import { NOTICE_PROMPT } from '../lib/prompts';
 import { QuickAddButton } from './quickadd';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
@@ -34,7 +35,6 @@ import { showOnBoard } from '../lib/results';
 import { BlockBody, BlockCount, PhoneTasks, TileLines } from './blocks';
 import { LinksBody } from './links';
 import { BlockStyleButton } from './memo';
-import { BoardStyleButton } from './boardStyle';
 import { MenuBar, MenuBlockBody } from '../menu/menu';
 
 // 한 페이지 보드(ONE-1). PC는 24칸 격자에 블록을 놓고, 휴대폰은 2열 타일로 보여준다.
@@ -206,9 +206,8 @@ function TopBar() {
       {/* 머리말은 얇게(2026-11-27 "로고 최소화, 화면 전체를 다 쓰게") — 이름·날짜는 작게, 단추는 오른쪽에 모은다 */}
       <div className="flex h-10 items-center gap-1 px-1">
         <IconButton icon="menu" label="메뉴" size={36} onClick={() => open({ kind: 'menu' })} />
-        <h1 className="text-sm font-bold text-accent">쌤보드</h1>
+        <h1 className="shrink-0 text-sm font-bold whitespace-nowrap text-accent">쌤보드</h1>
         <BoardSwitch />
-        {!phone && <span className="min-w-0 shrink-0 truncate text-xs text-sub">{dateLabel(new Date())}</span>}
         {/* 내 메뉴(위쪽 바로가기) — 휴대폰은 아래 한 줄 */}
         {phone ? <span className="flex-1" /> : <MenuBar />}
         {/* 블록 바로 넣기(2026-11-28 선생님 "자주 쓰는 블록은 바로") */}
@@ -225,7 +224,6 @@ function TopBar() {
           {!phone && '도움말'}
         </button>
         <ResultsButton />
-        <BoardStyleButton />
         <IconButton icon="more" label="더보기" size={36} onClick={() => open({ kind: 'more' })} />
       </div>
       {phone && <MenuBar />}
@@ -253,11 +251,8 @@ export function blockScale(size: { width: number; height: number }): number {
   return Math.round(Math.min(BLOCK_SCALE_MAX, Math.max(BLOCK_SCALE_MIN, s)) * 100) / 100;
 }
 
-/** 머리줄의 '크게 보기' — 블록을 큰 창으로 */
-function ExpandButton({ block }: { block: BlockDto }) {
-  const open = useApp((s) => s.open);
-  return <IconButton icon="expand" label="크게 보기" size={32} onClick={() => open({ kind: 'block', blockId: block.id })} />;
-}
+/** 블록을 큰 창으로(제목을 누를 때) */
+const openBig = (block: BlockDto) => useApp.getState().open({ kind: 'block', blockId: block.id });
 
 /** 위쪽 줄의 [처리 결과] — 승인을 기다리는 것이 있으면 숫자를 단다(2026-11-28 UX 토론 A) */
 function ResultsButton() {
@@ -304,16 +299,17 @@ function TodayBar({ blocks }: { blocks: BlockDto[] }) {
     showOnBoard({ touched: ids.map((id) => ({ entity: 'blocks', id })) });
   };
   const chips = [
-    { n: waiting, label: '승인 대기', tone: 'accent', go: () => open({ kind: 'results' }) },
+    { n: waiting, label: '승인 대기', tone: 'accent', go: () => open({ kind: 'results', only: 'proposed' }) },
     { n: overdue, label: '마감 지남', tone: 'danger', go: () => flashType('tasks', '할 일') },
     { n: dueToday, label: '오늘 마감', tone: 'plain', go: () => flashType('tasks', '할 일') },
     { n: eventsLeft, label: '오늘 남은 일정', tone: 'plain', go: () => flashType('events', '일정') },
     { n: unread, label: '안 읽은 알림', tone: 'plain', go: () => open({ kind: 'notifications' }) },
   ].filter((c) => c.n > 0);
-  if (chips.length === 0) return null;
+  // 날짜는 위쪽 줄에서 이 줄로(2026-11-29 UX 합의 3) — 확인할 것이 없어도 날짜는 보인다
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-rule bg-card px-2.5 [scrollbar-width:none]" aria-label="오늘 확인할 것">
-      <span className="shrink-0 pr-1 text-xs font-bold text-sub">오늘 확인</span>
+    <div className={`flex ${chips.length ? 'h-11' : 'h-8'} shrink-0 items-center gap-1.5 overflow-x-auto border-b border-rule bg-card px-2.5 [scrollbar-width:none]`} aria-label="오늘 확인할 것">
+      <span className="shrink-0 pr-1 text-xs font-bold text-sub">{dateLabel(new Date())}</span>
+      {chips.length === 0 && <span className="shrink-0 text-xs text-sub">· 오늘 확인할 것이 없어요</span>}
       {chips.map((c) => (
         <button
           key={c.label}
@@ -361,19 +357,17 @@ function Grip({ block }: { block: BlockDto }) {
   );
 }
 
-/** 머리줄 오른쪽: [AI][공유(되는 블록만)][크게 보기][⋯ 편집·고정·꾸미기] */
+/** 머리줄 오른쪽: [AI][⋯ 편집·공유·고정·접기·꾸미기] — 공유·크게 보기는 ⋯ 와 제목으로(2026-11-29 UX 합의 1) */
 function BlockTools({ block }: { block: BlockDto }) {
   const open = useApp((s) => s.open);
   const row = 'flex h-10 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-tint';
   return (
     <span className="no-drag flex shrink-0 items-center gap-0.5">
       <AiPick block={block} />
-      {SHAREABLE_BLOCKS.includes(block.type) && <IconButton icon="link" label="공유 링크" size={32} onClick={() => open({ kind: 'share', blockId: block.id })} />}
-      <ExpandButton block={block} />
       <BlockStyleButton
         block={block}
         icon="more"
-        label="더보기 — 편집·고정·꾸미기"
+        label="더보기 — 편집·공유·고정·꾸미기"
         className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink/60 hover:bg-black/5 hover:text-ink"
         actions={(close) => (
           <>
@@ -388,6 +382,19 @@ function BlockTools({ block }: { block: BlockDto }) {
               <Icon name="edit" size={18} className="text-sub" />
               블록 편집(제목·보여 줄 내용·삭제)
             </button>
+            {SHAREABLE_BLOCKS.includes(block.type) && (
+              <button
+                type="button"
+                className={row}
+                onClick={() => {
+                  close();
+                  open({ kind: 'share', blockId: block.id });
+                }}
+              >
+                <Icon name="link" size={18} className="text-sub" />
+                공유 링크·QR
+              </button>
+            )}
             <button
               type="button"
               className={row}
@@ -460,10 +467,13 @@ function BlockCard({ block }: { block: BlockDto }) {
       <header className="flex h-11 shrink-0 items-center gap-1.5 border-b border-rule pr-1 pl-2">
         <Grip block={block} />
         <Icon name={BLOCK_ICON[block.type]} size={18} className="shrink-0 text-accent" />
-        <h2 data-title-color={titlePaint(block.config.title_color).attr} style={titlePaint(block.config.title_color).style} className="min-w-0 truncate text-[calc(17px*var(--fs,1))] font-bold">
-          {block.title}
-        </h2>
-        <BlockCount block={block} />
+        {/* 제목을 누르면 크게 보기(2026-11-29 UX 합의 1) — [크게 보기] 단추를 따로 두지 않는다 */}
+        <button type="button" title="눌러서 크게 보기" onClick={() => openBig(block)} className="no-drag flex min-w-0 items-center gap-1.5 rounded-md px-1 text-left hover:bg-black/5">
+          <h2 data-title-color={titlePaint(block.config.title_color).attr} style={titlePaint(block.config.title_color).style} className="min-w-0 truncate text-[calc(17px*var(--fs,1))] font-bold">
+            {block.title}
+          </h2>
+          <BlockCount block={block} />
+        </button>
         <span className="flex-1" />
         <BlockTools block={block} />
       </header>
@@ -751,7 +761,7 @@ function QuickTasks({ onFiles, onText }: { onFiles: (files: File[], prompt?: str
       <input
         ref={notice}
         type="file"
-        accept="image/*,.pdf,.hwpx,.docx"
+        accept="image/*,.pdf,.hwp,.hwpx,.docx"
         multiple
         hidden
         onChange={(e) => {
@@ -892,8 +902,11 @@ function AiBar() {
             블록 {selected}개 <Icon name="close" size={12} />
           </button>
         )}
-        <CostChip />
+        {/* 휴대폰은 입력칸을 넓게 — 비용은 설정에서(2026-11-29) */}
+        {!phone && <CostChip />}
         {!phone && <kbd className="shrink-0 rounded-md bg-tag px-2 py-1 font-sans text-xs whitespace-nowrap text-tagink">Ctrl K</kbd>}
+        {/* 음성 입력(2026-11-29) — 알아들은 글은 입력줄에만, 보내기는 확인 뒤 */}
+        <VoiceButton base={() => text} onText={setText} />
         <button type="submit" aria-label="보내기" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-white hover:brightness-110">
           <Icon name="send" size={18} />
         </button>

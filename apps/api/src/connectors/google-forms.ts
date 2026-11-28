@@ -40,7 +40,8 @@ export interface FormResponse {
 }
 
 /** Google 이 돌려준 오류를 사용자가 할 일로 바꿔 말한다. */
-export function googleErrorMessage(status: number, body: any, api: 'Google Forms API' | 'Google Drive API' = 'Google Forms API'): string {
+export type GoogleApiName = 'Google Forms API' | 'Google Drive API' | 'Google Sheets API' | 'Google Docs API' | 'Google Slides API';
+export function googleErrorMessage(status: number, body: any, api: GoogleApiName = 'Google Forms API'): string {
   const message = String(body?.error?.message ?? '');
   const reasons = JSON.stringify(body?.error?.details ?? []);
   if (status === 403 && (/has not been used|is disabled/i.test(message) || /SERVICE_DISABLED/.test(reasons)))
@@ -48,7 +49,7 @@ export function googleErrorMessage(status: number, body: any, api: 'Google Forms
   if (status === 403 && (/insufficient/i.test(message) || /ACCESS_TOKEN_SCOPE_INSUFFICIENT/.test(reasons))) return 'Google 권한이 부족합니다. 설정 → 연결에서 Google 연결을 끊고 다시 연결하세요.';
   if (status === 401) return 'Google 권한이 만료됐거나 취소됐습니다. 설정 → 연결에서 다시 연결하세요.';
   if (status === 403) return 'Google 이 이 요청을 허락하지 않았습니다. 학교 계정이면 관리자가 설문지나 바깥 공유를 막아 두었을 수 있습니다.';
-  if (status === 404) return '설문지를 찾을 수 없습니다. 드라이브에서 지워졌을 수 있습니다.';
+  if (status === 404) return api === 'Google Forms API' ? '설문지를 찾을 수 없습니다. 드라이브에서 지워졌을 수 있습니다.' : '파일을 찾을 수 없습니다. 드라이브에서 지워졌을 수 있습니다.';
   if (status === 429) return 'Google 이 잠시 요청을 막았습니다(너무 자주 불렀습니다). 조금 뒤 다시 해 보세요.';
   return `Google 응답 오류(${status})`;
 }
