@@ -1,3 +1,4 @@
+import { activeJobs, cancelJob, followJob, startJob } from './ai/ai-jobs';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { LOCK_MINUTE_OPTIONS, TRASH_DAYS, type CommandDto, type NotificationDto, type SettingsDto, type TrashItem, readAutoPrefs } from '@jarvis/shared';
@@ -170,9 +171,50 @@ export class AiController {
     private readonly audit: Audit,
   ) {}
 
-  /** AI 창 입력. 응답은 SSE로 흘려보낸다(ONE-8): text · tool · plan · error · done 이벤트. */
+  /**
+   * AI 창 입력. 응답은 SSE로 흘려보낸다(ONE-8): job · conversation · text · tool · progress · plan · error · done 이벤트.
+   * 2026-11-29 "CLI 처럼": 작업은 서버에서 끝까지 돈다(ai-jobs.ts) — 이 연결이 끊겨도 멈추지 않고, GET ai/jobs/:id/stream 으로 이어 받는다.
+   */
   @Post('messages')
   async messages(@Auth() ctx: AuthCtx, @Body() body: any, @Res() res: Response): Promise<void> {
+    const input = obj(body, '요청');
+    let id: string;
+    try {
+      id = startJob(
+        ctx.user.id,
+        (emit, signal) => this.ai.run(ctx.user, input, emit, signal),
+        (e: any) => ({ type: 'error', message: String(e?.response?.message ?? e?.message ?? '요청을 처리하지 못했습니다.').slice(0, 300) }),
+      );
+    } catch (e: any) {
+      res.status(e?.status ?? 400).json({ statusCode: e?.status ?? 400, message: e?.message });
+      return;
+    }
+    await this.pipe(ctx, id, 0, res);
+  }
+
+  /** 끊긴 작업 이어 받기 — from 번째 일부터 */
+  @Get('jobs/:id/stream')
+  stream(@Auth() ctx: AuthCtx, @Param('id') id: string, @Query('from') from: string, @Res() res: Response): Promise<void> {
+    if (!/^[0-9a-f]{24}$/.test(id)) notFound('작업');
+    return this.pipe(ctx, id, Math.max(0, Number(from) || 0), res);
+  }
+
+  @Get('jobs')
+  jobs(@Auth() ctx: AuthCtx) {
+    return activeJobs(ctx.user.id);
+  }
+
+  @Post('jobs/:id/cancel')
+  cancelJob(@Auth() ctx: AuthCtx, @Param('id') id: string): { ok: boolean } {
+    return { ok: cancelJob(ctx.user.id, id) };
+  }
+
+  /** 작업의 일을 SSE 로 흘려보낸다. 작업이 끝나거나 화면이 떠나면 풀린다(드라이브판 틀은 처리 함수가 끝나면 응답을 닫아서 기다려야 한다) */
+  private pipe(ctx: AuthCtx, id: string, from: number, res: Response): Promise<void> {
+    return new Promise<void>((resolve) => this.pipeTo(ctx, id, from, res, resolve));
+  }
+
+  private pipeTo(ctx: AuthCtx, id: string, from: number, res: Response, resolve: () => void): void {
     res.status(200).set({
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
@@ -180,24 +222,36 @@ export class AiController {
       Connection: 'keep-alive',
     });
     res.flushHeaders();
-    const abort = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) abort.abort();
-    });
-    const emit = (event: unknown) => {
-      if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+    // 연결 유지(2026-11-29 [원인: AI 가 긴 수업자료를 쓰는 동안 보낼 글이 없어 앞단 Cloudflare 가 100초 조용한 연결을 끊음]). SSE 주석 줄(':')이라 화면은 무시한다.
+    const keepAlive = setInterval(() => {
+      if (!res.writableEnded) res.write(': keep-alive\n\n');
+    }, 15_000);
+    const close = () => {
+      clearInterval(keepAlive);
+      stop?.();
+      if (!res.writableEnded) res.end();
+      resolve();
     };
-    try {
-      await this.ai.run(ctx.user, obj(body, '요청'), emit, abort.signal);
-    } catch (e: any) {
-      if (!abort.signal.aborted)
-        emit({
-          type: 'error',
-          message: String(e?.response?.message ?? e?.message ?? '요청을 처리하지 못했습니다.').slice(0, 300),
-        });
-    } finally {
-      res.end();
+    const stop = followJob(
+      ctx.user.id,
+      id,
+      from,
+      (event) => {
+        if (!res.writableEnded) res.write(`data: ${JSON.stringify(event)}\n\n`);
+      },
+      close,
+    );
+    if (!stop) {
+      if (!res.writableEnded) res.write(`data: ${JSON.stringify({ type: 'error', message: '이어 받을 작업이 없습니다(서버를 다시 켰거나 오래됐어요). 대화를 다시 열어 결과를 확인해 주세요.' })}\n\n`);
+      close();
+      return;
     }
+    // 화면이 떠나도 작업은 계속 — 받기만 그만둔다
+    res.on('close', () => {
+      clearInterval(keepAlive);
+      stop();
+      resolve();
+    });
   }
 
   /** 처리 결과함 */

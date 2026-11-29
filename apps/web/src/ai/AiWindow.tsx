@@ -15,11 +15,12 @@ import {
   type CommandDto,
   type PlanStepView,
   type TablePreview,
+  type AiStreamEvent,
 } from '@jarvis/shared';
 import { BLOCK_ICON, Icon } from '../components/Icon';
 import { SafeText } from '../components/SafeText';
 import { Button, ButtonRow, compactInput, IconButton, inputClass, Notice, Tag, useIsPhone } from '../components/ui';
-import { api, errorMessage, streamAi } from '../lib/api';
+import { api, errorMessage, followAi, streamAi } from '../lib/api';
 import { keys, queryClient, refresh, useBoard, boardKey } from '../lib/data';
 import { blocksFor, showOnBoard } from '../lib/results';
 import { FollowUpList, UNDO_SCOPE } from '../panels/Results';
@@ -129,6 +130,8 @@ interface AiMsg {
   role: 'assistant';
   text: string;
   tools: string[];
+  /** 긴 글을 쓰는 중(수업자료 등) */
+  progress?: string;
   streaming: boolean;
   error?: string;
   plan?: CommandDto;
@@ -142,6 +145,8 @@ interface AiState {
   conversationId: string | undefined;
   busy: boolean;
   abort: AbortController | null;
+  /** 서버에서 도는 AI 작업 번호(멈추기·이어 받기) */
+  jobId: string | null;
   send: (text: string, data: string, blockIds: string[], blockTitles: string[], images?: AttachedImage[], files?: AttachedFile[], links?: AttachedLink[]) => Promise<void>;
   stop: () => void;
   patch: (id: number, change: Partial<AiMsg>) => void;
@@ -150,6 +155,8 @@ interface AiState {
   newConversation: () => void;
   /** 지난 대화를 열어 이어 간다(기억, 2026-11-28) */
   load: (conversationId: string) => Promise<void>;
+  /** 도는 작업에 이어 붙어 답을 받는다 */
+  attach: (jobId: string) => Promise<void>;
 }
 
 let seq = 0;
@@ -173,19 +180,50 @@ export const lastConversation = (): string | null => {
   }
 };
 
+/** 작업 일(이벤트) 하나를 답 말풍선에 반영한다 — 새로 보낸 것·이어 받는 것 공통 */
+function aiEventHandler(replyId: number, get: () => AiState, set: (p: Partial<AiState>) => void) {
+  return (event: AiStreamEvent) => {
+    const msg = get().messages.find((m): m is AiMsg => m.id === replyId && m.role === 'assistant');
+    if (!msg) return;
+    const patch = get().patch;
+    if (event.type === 'job') set({ jobId: event.id });
+    // 대화 번호는 시작하자마자 기억한다 — 작업 도중 새로 고쳐도 이 대화를 열어 이어 붙게
+    else if (event.type === 'conversation') {
+      set({ conversationId: event.id });
+      remember(event.id);
+    } else if (event.type === 'text') patch(replyId, { text: msg.text + event.delta, progress: undefined });
+    // 단계 목록(CLI 처럼 — 같은 도구도 할 때마다 한 줄, 무엇을·어디를)
+    else if (event.type === 'tool') patch(replyId, { tools: [...msg.tools, event.detail ? `${event.label} — ${event.detail}` : event.label], progress: undefined });
+    else if (event.type === 'progress') patch(replyId, { progress: event.label });
+    else if (event.type === 'plan') patch(replyId, { plan: event.command });
+    else if (event.type === 'error') patch(replyId, { error: event.message });
+    else if (event.type === 'open') openScreen(event.target, event.id);
+    else if (event.type === 'done') {
+      set({ conversationId: event.conversation_id });
+      remember(event.conversation_id);
+    }
+  };
+}
+
 export const useAi = create<AiState>()((set, get) => ({
   messages: [],
   conversationId: undefined,
   busy: false,
   abort: null,
+  jobId: null,
   patch: (id, change) =>
     set((s) => ({
       messages: s.messages.map((m) => (m.id === id && m.role === 'assistant' ? { ...m, ...change } : m)),
     })),
-  stop: () => get().abort?.abort(),
+  // 멈추기 — 서버 작업도 멈춘다(창을 닫거나 잠그는 것은 받기만 그만두고 작업은 계속, 2026-11-29 "CLI 처럼")
+  stop: () => {
+    const id = get().jobId;
+    get().abort?.abort();
+    if (id) void api.post(`/ai/jobs/${id}/cancel`, {}).catch(() => undefined);
+  },
   reset: () => {
     get().abort?.abort();
-    set({ messages: [], conversationId: undefined, busy: false, abort: null });
+    set({ messages: [], conversationId: undefined, busy: false, abort: null, jobId: null });
   },
   newConversation: () => {
     get().reset();
@@ -221,10 +259,29 @@ export const useAi = create<AiState>()((set, get) => ({
       if (get().busy || (get().messages.length > 0 && get().conversationId !== conversationId)) return;
       remember(conversationId);
       set({ messages, conversationId });
+      // 이 대화에서 아직 도는 작업이 있으면(새로 고침·다른 기기) 이어 붙는다
+      const running = await api.get<{ id: string; conversation_id?: string }[]>('/ai/jobs').catch(() => []);
+      const job = running.find((j) => j.conversation_id === conversationId);
+      if (job && !get().busy && get().conversationId === conversationId) await get().attach(job.id);
     } catch {
       // 지운 대화 등 — 새 대화로
       remember(undefined);
       set({ messages: [], conversationId: undefined });
+    }
+  },
+  attach: async (jobId) => {
+    if (get().busy) return;
+    const abort = new AbortController();
+    const replyId = ++seq;
+    set((s) => ({ busy: true, abort, jobId, messages: [...s.messages, { id: replyId, role: 'assistant', text: '', tools: [], streaming: true, edits: {} }] }));
+    try {
+      await followAi(jobId, 0, aiEventHandler(replyId, get, set), abort.signal);
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') get().patch(replyId, { error: errorMessage(e) });
+    } finally {
+      get().patch(replyId, { streaming: false, progress: undefined });
+      set({ busy: false, abort: null, jobId: null });
+      void refresh('notifications', 'cost');
     }
   },
   send: async (text, data, blockIds, blockTitles, images = [], files = [], links = []) => {
@@ -256,8 +313,8 @@ export const useAi = create<AiState>()((set, get) => ({
         },
       ],
     }));
+    const onEvent = aiEventHandler(replyId, get, set);
     const patch = get().patch;
-    const current = () => get().messages.find((m): m is AiMsg => m.id === replyId && m.role === 'assistant');
     try {
       await streamAi(
         {
@@ -275,29 +332,14 @@ export const useAi = create<AiState>()((set, get) => ({
           files: files.length > 0 ? files.map(({ name, data: b64 }) => ({ name, data: b64 })) : undefined,
           links: links.length > 0 ? links.map((l) => l.url) : undefined,
         },
-        (event) => {
-          const msg = current();
-          if (!msg) return;
-          if (event.type === 'text') patch(replyId, { text: msg.text + event.delta });
-          else if (event.type === 'tool')
-            patch(replyId, {
-              tools: msg.tools.includes(event.label) ? msg.tools : [...msg.tools, event.label],
-            });
-          else if (event.type === 'plan') patch(replyId, { plan: event.command });
-          else if (event.type === 'error') patch(replyId, { error: event.message });
-          else if (event.type === 'open') openScreen(event.target, event.id);
-          else if (event.type === 'done') {
-            set({ conversationId: event.conversation_id });
-            remember(event.conversation_id);
-          }
-        },
+        onEvent,
         abort.signal,
       );
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') patch(replyId, { error: errorMessage(e) });
     } finally {
-      patch(replyId, { streaming: false });
-      set({ busy: false, abort: null });
+      patch(replyId, { streaming: false, progress: undefined });
+      set({ busy: false, abort: null, jobId: null });
       // 비용 한도 알림 같은 것이 새로 생겼을 수 있다. 비용 칩도 새로.
       void refresh('notifications', 'cost');
     }
@@ -586,14 +628,25 @@ function Message({ msg }: { msg: Msg }) {
   return (
     <div className="space-y-2">
       {msg.tools.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {msg.tools.map((t) => (
-            <Tag key={t}>{t}</Tag>
+        <ol className="space-y-0.5 text-xs text-sub" aria-label="AI 가 한 단계" data-ai-steps>
+          {msg.tools.map((t, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              <span className={msg.streaming && i === msg.tools.length - 1 ? 'text-accent' : 'text-sub'} aria-hidden="true">
+                {msg.streaming && i === msg.tools.length - 1 ? '●' : '✓'}
+              </span>
+              <span className="min-w-0 break-words">{t}</span>
+            </li>
           ))}
-        </div>
+        </ol>
       )}
       {msg.text && <SafeText text={msg.text} />}
-      {waiting && <p className="text-sm text-sub">생각하는 중입니다…</p>}
+      {msg.streaming && msg.progress ? (
+        <p className="text-sm text-sub" data-ai-progress>
+          {msg.progress}…
+        </p>
+      ) : (
+        waiting && <p className="text-sm text-sub">생각하는 중입니다…</p>
+      )}
       {msg.plan && <PlanCard msg={msg} />}
       {msg.error && <Notice tone="danger">{msg.error}</Notice>}
     </div>

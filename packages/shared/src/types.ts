@@ -374,7 +374,12 @@ export interface TrashItem {
 /** AI 창이 받는 스트림 이벤트(/api/ai/messages). */
 export type AiStreamEvent =
   | { type: 'text'; delta: string }
-  | { type: 'tool'; name: string; label: string }
+  | { type: 'tool'; name: string; label: string; detail?: string }
+  /** 작업 번호(연결이 끊기면 이 번호로 이어 받는다)·대화 번호 */
+  | { type: 'job'; id: string }
+  | { type: 'conversation'; id: string }
+  /** 긴 도구 입력을 쓰는 중(진행 표시만 — 연결도 살아 있게) */
+  | { type: 'progress'; label: string }
   /** AI 가 화면에서 창을 연다(open_screen) — 바꾸는 것이 없어 승인 없이 */
   | { type: 'open'; target: string; id?: string }
   | { type: 'plan'; command: CommandDto }

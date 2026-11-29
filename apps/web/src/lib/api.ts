@@ -102,29 +102,9 @@ export function errorMessage(e: unknown): string {
   return e instanceof Error && e.message ? e.message : '요청을 처리하지 못했습니다.';
 }
 
-/** AI 창 입력. 응답은 SSE로 조금씩 온다(ONE-8). */
-export async function streamAi(body: AiMessageBody, onEvent: (event: AiStreamEvent) => void, signal: AbortSignal): Promise<void> {
-  let res: Response;
-  try {
-    res = await send('/api/ai/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRF-Token': csrfToken(),
-        Accept: 'text/event-stream',
-        'X-Board': useApp.getState().boardKind,
-      },
-      body: JSON.stringify(body),
-      credentials: 'same-origin',
-      signal,
-    });
-  } catch (e) {
-    if ((e as Error)?.name === 'AbortError') throw e;
-    throw new ApiError('서버에 연결할 수 없습니다. 네트워크를 확인하세요.', 0);
-  }
-  if (!res.ok || !res.body) throw await failure(res);
-
-  const reader = res.body.getReader();
+/** SSE 본문을 끝까지 읽어 이벤트마다 onEvent */
+async function readSse(res: Response, onEvent: (event: AiStreamEvent) => void): Promise<void> {
+  const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   const flush = (chunk: string) => {
@@ -154,4 +134,81 @@ export async function streamAi(body: AiMessageBody, onEvent: (event: AiStreamEve
   }
   buffer += decoder.decode().replace(/\r\n/g, '\n');
   for (const chunk of buffer.split('\n\n')) if (chunk.trim()) flush(chunk);
+}
+
+const sleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => (clearTimeout(t), reject(new DOMException('aborted', 'AbortError'))), { once: true });
+  });
+
+/**
+ * 돌고 있는 AI 작업을 from 번째 일부터 끝까지 이어 받는다(2026-11-29 "CLI 처럼" — 서버 작업은 연결과 상관없이 계속 돈다).
+ * 연결이 끊기면 잠깐 쉬었다가 받은 데부터 다시 붙는다(20번까지).
+ */
+export async function followAi(jobId: string, from: number, onEvent: (event: AiStreamEvent) => void, signal: AbortSignal): Promise<void> {
+  let count = from;
+  let ended = false;
+  const handle = (e: AiStreamEvent) => {
+    count++;
+    if (e.type === 'done' || e.type === 'error') ended = true;
+    onEvent(e);
+  };
+  for (let tries = 0; !ended && tries < 20; tries++) {
+    if (tries > 0) await sleep(Math.min(10_000, 1000 * 2 ** Math.min(tries - 1, 3)), signal);
+    let res: Response;
+    try {
+      res = await send(`/api/ai/jobs/${jobId}/stream?from=${count}`, { credentials: 'same-origin', headers: { Accept: 'text/event-stream' }, signal });
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') throw e;
+      continue;
+    }
+    if (!res.ok || !res.body) throw await failure(res);
+    try {
+      await readSse(res, handle);
+      // 끝까지 받았는데 done 이 없으면 작업이 끝난 것(오류 등) — 더 붙지 않는다
+      if (!ended) ended = true;
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') throw e;
+    }
+  }
+  if (!ended) throw new ApiError('연결이 자꾸 끊겨요. 작업은 서버에서 계속되니, 잠시 뒤 대화를 다시 열어 결과를 확인해 주세요.', 0);
+}
+
+/** AI 창 입력. 응답은 SSE로 조금씩 온다(ONE-8). 연결이 끊기면 같은 작업에 다시 붙는다(followAi). */
+export async function streamAi(body: AiMessageBody, onEvent: (event: AiStreamEvent) => void, signal: AbortSignal): Promise<void> {
+  let res: Response;
+  try {
+    res = await send('/api/ai/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken(),
+        Accept: 'text/event-stream',
+        'X-Board': useApp.getState().boardKind,
+      },
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+      signal,
+    });
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError') throw e;
+    throw new ApiError('서버에 연결할 수 없습니다. 네트워크를 확인하세요.', 0);
+  }
+  if (!res.ok || !res.body) throw await failure(res);
+  let jobId: string | undefined;
+  let count = 0;
+  let ended = false;
+  try {
+    await readSse(res, (e) => {
+      count++;
+      if (e.type === 'job') jobId = e.id;
+      if (e.type === 'done' || e.type === 'error') ended = true;
+      onEvent(e);
+    });
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError' || !jobId) throw e;
+  }
+  // 연결이 중간에 끊겼으면(휴대폰 잠금·네트워크 바뀜) 서버에서 계속 도는 작업에 다시 붙는다
+  if (!ended && jobId) await followAi(jobId, count, onEvent, signal);
 }

@@ -45,7 +45,7 @@ export class StreamAccumulator {
   private stopReason = '';
   private readonly usage: LlmUsage = { input_tokens: 0, output_tokens: 0 };
 
-  push(event: any, onText?: (delta: string) => void): void {
+  push(event: any, onText?: (delta: string) => void, onToolProgress?: (name: string, chars: number) => void): void {
     switch (event?.type) {
       case 'message_start':
         this.usage.input_tokens = event.message?.usage?.input_tokens ?? 0;
@@ -65,7 +65,9 @@ export class StreamAccumulator {
           block.text = String(block.text ?? '') + delta.text;
           onText?.(delta.text);
         } else if (delta.type === 'input_json_delta') {
-          this.partialJson.set(event.index, (this.partialJson.get(event.index) ?? '') + delta.partial_json);
+          const json = (this.partialJson.get(event.index) ?? '') + delta.partial_json;
+          this.partialJson.set(event.index, json);
+          onToolProgress?.(String(block.name ?? ''), json.length);
         } else if (delta.type === 'thinking_delta') {
           block.thinking = String(block.thinking ?? '') + delta.thinking;
         } else if (delta.type === 'signature_delta') {
@@ -178,7 +180,7 @@ export class AnthropicAdapter implements LlmAdapter {
     );
     if (!res.body) throw new LlmError('LLM 응답이 비어 있습니다.');
     const acc = new StreamAccumulator();
-    for await (const event of sseEvents(res.body as unknown as AsyncIterable<Uint8Array>)) acc.push(event, req.onText);
+    for await (const event of sseEvents(res.body as unknown as AsyncIterable<Uint8Array>)) acc.push(event, req.onText, req.onToolProgress);
     return acc.result();
   }
 

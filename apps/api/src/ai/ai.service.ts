@@ -70,7 +70,16 @@ export function imageBlocks(images: unknown): {
   });
 }
 
-const MAX_ROUNDS = 8;
+/** 단계 목록에 보일 한 줄(무엇을·어디를) — 입력의 흔한 이름들에서 */
+function toolDetail(input: any): string {
+  if (!input || typeof input !== 'object') return '';
+  const head = [input.title, input.query, input.name, input.text].find((v) => typeof v === 'string' && v.trim()) ?? '';
+  const pages = typeof input.pages === 'string' && input.pages.trim() ? `${input.pages.trim()}쪽` : '';
+  return [head, pages].filter(Boolean).join(' · ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+/** 한 요청에서 도구를 되풀이할 수 있는 단계(2026-11-29 "CLI 처럼 긴 작업도 끝까지" 8 → 30). 단계마다 한 달 비용 한도를 다시 본다 */
+const MAX_ROUNDS = 30;
 const MAX_TEXT = 4000;
 const MAX_DATA = 60_000;
 const MAX_TOOL_RESULT = 30_000;
@@ -126,6 +135,7 @@ export function systemPrompt(_user: Pick<UserRow, 'name' | 'timezone'>, memory =
     '15. 사업 보고서·결과 보고를 써 달라면 list_projects 로 그 사업의 항목과 진행 기록을 읽고, 기록에 있는 사실만으로 초안을 씁니다. 기록에 없는 수치·날짜·인원은 지어내지 말고 [확인 필요]로 남기고, 맨 위에 "AI 초안 — 수치 확인 필요"를 적습니다. 제출 서식 파일을 첨부했으면 edit_file 로 채우고, 아니면 글로 보여 주거나 create_doc 로 구글 문서를 만듭니다.',
     '16. 수업자료(HTML)를 만들어 달라면 create_lesson — 설명·활동·문제 위주면 mode template(목표·구성·분), "움직이는/체험/게임/끌어서/시뮬레이션"이면 mode free(한 파일 HTML·CSS·JS, 바깥 주소·네트워크·form·iframe·저장소 금지). 첨부 자료가 있으면 그 내용으로, 없는 설명은 ai_added. 학생 링크는 publish_lesson(승인). 퀴즈를 넣고 싶으면 create_quiz 를 함께 계획하고 그 학생 주소를 quiz_url 에.',
     '17. 자료로 일하기(업무·수업 모두): 사용자가 "○○ 자료로/내용으로 문서·보고서·계획서·안내문·수업자료·퀴즈를 만들어", "정리해서 기록해"라고 하면 첨부가 없을 때 find_materials 로 자료실·공문 붙임에서 찾는다(핵심어를 바꿔 2~3번). 찾은 쪽 앞뒤를 read_material 로 읽고, 되묻지 말고 바로 그 일을 하는 도구(한글·엑셀 고치기, 구글 문서, 안내 페이지, 메모, 사업 기록, 수업자료, 퀴즈 등)로 계획한다. 결과에는 근거(자료 이름·쪽)를 남긴다. 자료에 없는 내용은 지어내지 말고 비워 두거나 "확인 필요"로 표시한다.',
+    '18. 수업자료·문서를 여러 개(예: 1~4차시) 만들어 달라면 한 번의 응답에서 하나만 만든다(create_lesson 한 번) — 만들고 나서 다음 것을 이어서 만든다. 한 응답에 여러 개를 몰아 쓰면 길이 한도에 걸려 잘린다.',
     '',
     VIEW_GUIDE,
     ...(memory ? ['', memory] : []),
@@ -203,6 +213,8 @@ export class AiService {
     const ctx = await this.llm.context(user);
     const allowed = allowedTools(readAutoPrefs(user.auto_prefs).disabled);
     const conversationId = await this.conversation(user.id, req.conversation_id, typed);
+    // 작업 보관소가 이 대화를 알게(새로 고친 화면이 이어 붙을 때)
+    emit({ type: 'conversation', id: conversationId });
     // 요약해 둔 앞부분 뒤의 최근 10개만 보낸다(앞부분은 <conversation_summary>)
     const conv = await this.db.one<{
       summary: string;
@@ -291,23 +303,42 @@ export class AiService {
     const memoryText = await this.memory.promptBlock(user.id);
     const steps: StoredStep[] = [];
     let answer = '';
+    // 시스템 지시·지금 시각·도구 목록은 이 요청에서 한 번만 만들어 끝까지 똑같이 보낸다(2026-11-29 [원인: 시각(분)을 단계마다 새로 써서
+    // 긴 작업 도중 분이 바뀌면 앞부분이 달라져 "thinking 블록이 다른 대화에 묶였다" 400 — 생각 기록은 보낸 앞부분과 똑같아야 한다]).
+    const system = systemPrompt(user, memoryText);
+    const tail = systemTail(user, new Date(), kind);
+    // 설정 → AI 기능에서 끈 기능의 도구는 주지 않는다(2026-11-29 대원칙)
+    const tools = ALL_TOOLS.filter((t) => allowed.has(t.name));
+    let lastProgress = 0;
     for (let round = 0; round < MAX_ROUNDS; round++) {
       // 도구를 되풀이하는 동안에도 한 달 한도를 다시 본다(코덱스 검토)
       if (round > 0) await this.llm.assertBudget(user);
       const turn = await ctx.adapter.stream({
         apiKey: ctx.apiKey,
         model: ctx.model,
-        system: systemPrompt(user, memoryText),
-        systemTail: systemTail(user, new Date(), kind),
+        system,
+        systemTail: tail,
         messages,
-        // 설정 → AI 기능에서 끈 기능의 도구는 주지 않는다(2026-11-29 대원칙)
-        tools: ALL_TOOLS.filter((t) => allowed.has(t.name)),
-        maxTokens: 16_000,
+        tools,
+        maxTokens: 32_000,
         signal,
         onText: (delta) => emit({ type: 'text', delta }),
+        // 긴 자료(수업자료 HTML 등)를 쓰는 동안 화면에 진행을 보인다(1.5초에 한 번)
+        onToolProgress: (name, chars) => {
+          if (Date.now() - lastProgress < 1500) return;
+          lastProgress = Date.now();
+          emit({ type: 'progress', label: `${TOOL_LABEL[name] ?? name} 쓰는 중 · ${chars.toLocaleString('ko-KR')}자` });
+        },
       });
       await this.llm.record(user, 'chat', ctx.model, turn.usage);
       answer += turn.text;
+      if (turn.stopReason === 'max_tokens') {
+        // 한 번에 너무 길게 쓰다 잘림 — 빈 답 대신 까닭을 알린다
+        const note = '\n\n(답이 너무 길어 중간에 잘렸습니다. 여러 차시·문서는 "1차시만 먼저"처럼 나눠서 시켜 주세요.)';
+        answer += note;
+        emit({ type: 'text', delta: note });
+        break;
+      }
       if (turn.toolCalls.length === 0 || turn.stopReason !== 'tool_use') break;
 
       const results: LlmToolResult[] = [];
@@ -316,6 +347,7 @@ export class AiService {
           type: 'tool',
           name: call.name,
           label: TOOL_LABEL[call.name] ?? call.name,
+          detail: toolDetail(call.input),
         });
         results.push(await this.handleTool(user, call, steps, emit, kind, seen));
       }

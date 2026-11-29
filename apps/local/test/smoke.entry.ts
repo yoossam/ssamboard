@@ -61,7 +61,7 @@ export async function run() {
   out.ai = {
     status: ai.status,
     type: ai.headers.get('content-type'),
-    text: (await ai.text()).slice(0, 160),
+    text: (await ai.text()).slice(0, 800), // 앞에 작업·대화 번호가 먼저 온다(2026-11-29)
   };
   // 파일로 표 만들기(메모리 디스크·Buffer·한글 파일 이름)
   const fd = new FormData();
@@ -752,11 +752,25 @@ export async function run() {
   const xlsxB64 = Buffer.from(await wbIn.xlsx.writeBuffer()).toString('base64');
   let planId = '';
   const fileSeen: string[] = [];
+  // 한 요청의 단계마다 보낸 앞부분(시스템 지시·시각·도구) — 단계 사이에 시계가 2분 흘러도 같아야 한다(생각 기록 묶임, 2026-11-29)
+  const prefixes: string[] = [];
+  const RealDate = Date;
   const editAdapter = {
     ...fakeAdapter,
     stream: async (req: any) => {
       const all = JSON.stringify(req.messages);
       fileSeen.push(all);
+      prefixes.push(JSON.stringify([req.system, req.systemTail, (req.tools ?? []).map((t: any) => t.name)]));
+      // 첫 단계 뒤 시계를 2분 앞으로(긴 작업 도중 분이 바뀌는 상황)
+      if (prefixes.length === 1)
+        (globalThis as any).Date = class extends RealDate {
+          constructor(...a: any[]) {
+            super(...((a.length ? a : [RealDate.now() + 120_000]) as []));
+          }
+          static now() {
+            return RealDate.now() + 120_000;
+          }
+        };
       const fid = /file_id=\\"([0-9a-f-]{36})\\"/.exec(all)?.[1];
       if (fid && fileSeen.length === 1) {
         return {
@@ -838,6 +852,8 @@ export async function run() {
     },
     (e: any) => e.type === 'plan' && (planId = e.command.id),
   );
+  (globalThis as any).Date = RealDate;
+  out.samePrefix = prefixes.length >= 2 && new Set(prefixes).size === 1;
   const proposed = await cmds2.get(meRow.id, planId);
   const applied = await cmds2.apply(meRow, planId);
   const dl = await filesSvc.download(meRow.id, applied.files![0].id);

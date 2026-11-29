@@ -50,6 +50,8 @@ export interface LlmStreamRequest {
   tools?: LlmTool[];
   maxTokens?: number;
   onText?: (delta: string) => void;
+  /** 도구 입력(긴 JSON)을 받는 중 — 지금까지 받은 글자 수 */
+  onToolProgress?: (name: string, chars: number) => void;
   signal?: AbortSignal;
 }
 
