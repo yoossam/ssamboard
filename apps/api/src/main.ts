@@ -40,7 +40,8 @@ function securityHeaders(_req: Request, res: Response, next: NextFunction): void
   // 다른 사이트가 이 보드를 새 창으로 열어도 그 창과 이어지지 않게 한다(window.opener 가 끊긴다).
   // AI 화면 블록의 격리된 코드가 보드를 연 바깥 창에 postMessage 로 자료를 건네는 길을 막는다.
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // 마이크는 쌤보드 자기 화면에서만(🎤 말로 입력하기, 2026-11-29) — 다른 곳(틀 안 AI 화면 등)은 여전히 막는다
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   if (config.cookieSecure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 }

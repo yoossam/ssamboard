@@ -70,6 +70,9 @@ export function VoiceButton({ base, onText, size = 40 }: { base: () => string; o
     r.onerror = (e: any) => {
       if (e?.error === 'aborted') return;
       toast(ERR[e?.error] ?? '음성 인식이 멈췄어요. 다시 누르거나 직접 입력해 주세요.', 'error');
+      // 오류 뒤 '듣고 있어요'가 남지 않게 바로 멈춘 상태로(브라우저에 따라 onend 가 안 올 수 있다)
+      setState('idle');
+      rec.current = null;
     };
     r.onend = () => {
       // 취소면 말하기 전 글로 되돌린다
