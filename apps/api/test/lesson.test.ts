@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkFreeHtml, checkLessonSpec, renderLessonHtml, wrapFreeHtml } from '@jarvis/shared';
+import { checkFreeHtml, checkLessonSpec, classifyByName, pageScore, renderLessonHtml, searchTerms, splitParts, wrapFreeHtml } from '@jarvis/shared';
+import { parsePages } from '../src/refs/refs.service';
 
 const spec = {
   title: '자석의 성질 <script>',
@@ -63,5 +64,37 @@ describe('자유 HTML 겉 문서', () => {
     assert.ok(!/<script/i.test(w) && w.includes('sandbox="allow-scripts"') && w.includes('&lt;b&gt;'));
     assert.match(FREE_WRAPPER_CSP, /frame-src 'self'/);
     assert.match(LESSON_FREE_CSP, /webrtc 'block'/);
+  });
+});
+
+describe('수업 자료실 이름 분류', () => {
+  it('과목·학년·단원·종류를 파일 이름에서', () => {
+    assert.deepEqual(classifyByName('3학년 과학 2단원 자석의 성질 지도서.pdf'), { kind: 'textbook', subject: '과학', grade: '3학년', unit: '2단원' });
+    assert.equal(classifyByName('분수 활동지.hwp').kind, 'worksheet');
+    assert.equal(classifyByName('IMG_0001.JPG', 'image/jpeg').kind, 'photo');
+    assert.equal(classifyByName('수학 5-1 발표.pptx').grade, '5학년');
+    assert.equal(classifyByName('메모.txt').kind, 'other');
+    assert.equal(classifyByName('2026 정보교육 운영계획.hwp').kind, 'plan');
+    assert.equal(classifyByName('체험학습 신청서 양식.hwpx').kind, 'form');
+  });
+});
+
+describe('자료 글 검색', () => {
+  it('긴 글을 문단 끝에서 나누고, 낱말·점수·쪽 범위', () => {
+    const parts = splitParts('가'.repeat(1000) + '\n' + '나'.repeat(1000));
+    assert.equal(parts.length, 2);
+    assert.ok(parts[0].endsWith('가') && parts[1].startsWith('나'));
+    assert.deepEqual(searchTerms('자석  N극, 자석 나'), ['자석', 'N극']);
+    assert.ok(pageScore('자석 자석 N극', ['자석', 'N극']) > pageScore('자석', ['자석', 'N극']));
+    assert.deepEqual(parsePages('3-5,8,99', 10), [3, 4, 5, 8]);
+    assert.deepEqual(parsePages('', 3), [1, 2, 3]);
+  });
+});
+
+describe('쪽 범위 막기', () => {
+  it('아주 큰 수·많은 조각도 바로 끝난다', () => {
+    assert.deepEqual(parsePages('9'.repeat(309), 10), []);
+    assert.deepEqual(parsePages('1-99999', 3), [1, 2, 3]);
+    assert.equal(parsePages(Array(1000).fill('1').join(','), 5).length, 1);
   });
 });

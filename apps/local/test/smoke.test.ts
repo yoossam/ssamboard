@@ -46,7 +46,7 @@ test('서버 코드가 브라우저 틀(PGlite)에서 그대로 돈다', async (
   assert.deepEqual(r.upload.header, ['이름', '점수']);
   assert.equal(r.tableStatus, 201);
   assert.equal(r.rows, 2);
-  assert.equal(r.exportTables, 22); // 공유 링크·사업 카드·공문함·수업자료(lessons)도 옮긴다
+  assert.equal(r.exportTables, 23); // 공유 링크·사업 카드·공문함·수업자료(lessons)·수업 자료실(refs)도 옮긴다
   assert.deepEqual(r.connectors, []);
   assert.match(r.connectNoGoogle, /구글로 로그인해야/);
   assert.match(r.webhook, /웹훅을 쓸 수 없습니다/);
@@ -202,6 +202,8 @@ test('서버 코드가 브라우저 틀(PGlite)에서 그대로 돈다', async (
   assert.equal(r.memConv.tailHasNow, true);
   // 파일 고치기
   assert.equal(r.fileEdit.sawGrid, true);
+  // 자료실: 업무 보드에서 올림·계획서로 분류·여러 쪽, 글 검색이 마지막 쪽(예산)을 찾고 그 쪽을 읽는다
+  assert.deepEqual(r.refs, { added: { area: 'work', kind: 'plan', pages: true, in_drive: false, available: true }, hit: { id: true, last: true }, read: [true] });
   assert.equal(r.fileEdit.detail, ['성적.xlsx → 성적 (고침).xlsx · 바뀌는 곳 2곳', '· A2:B2: 바탕 빨강', '· C1: (빈칸) → 확인', '(AI 설명: 60점 미만 빨간색)'].join('\n'));
   assert.deepEqual(r.fileEdit.files, ['성적 (고침).xlsx']);
   assert.equal(r.fileEdit.red, 'FFF8CBAD');

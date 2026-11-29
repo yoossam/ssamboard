@@ -600,4 +600,33 @@ create unique index lessons_token on lessons(publish_token) where publish_token 
 create index lessons_user on lessons(user_id, updated_at) where deleted_at is null;
 `,
   },
+  {
+    // 자료실(2026-11-29 선생님 "끌어다 놓으면 자동 분류 — 업무·수업 모두, 올린 자료로 바로 문서 작업·기록"):
+    // 원본은 uploads kind='ref_file'(서버판) 또는 내 구글 드라이브 '쌤보드 자료실' 폴더(드라이브판, drive_file_id). 글은 쪽마다 pages(글 검색형 — AI 가 찾은 쪽만 읽는다).
+    name: '021_references',
+    sql: /* sql */ `
+create table refs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  upload_id uuid,
+  drive_file_id text,
+  area text not null default 'class' check (area in ('work', 'class')),
+  name text not null,
+  mime text not null default '',
+  size int not null default 0,
+  kind text not null default 'other',
+  subject text not null default '',
+  grade text not null default '',
+  unit text not null default '',
+  summary text not null default '',
+  keywords jsonb not null default '[]',
+  pages jsonb not null default '[]',
+  ai_classified_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+create index refs_user on refs(user_id, created_at) where deleted_at is null;
+`,
+  },
 ];

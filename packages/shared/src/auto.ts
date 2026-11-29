@@ -21,6 +21,8 @@ export interface AutoPrefs {
   suggest: boolean;
   /** 공문 도착 때 AI 요약 초안(교사 AI 열쇠·비용) — 기본 끔 */
   doc_summary: boolean;
+  /** 자료실(업무·수업)에 올린 파일을 AI 가 보고 분류·요약, 그림·스캔본은 글자도(하루 40건) — 기본 켬 */
+  ref_classify: boolean;
   /** AI 가 쓰지 않을 기능(capabilities.ts 의 id) — 설정 → AI 기능에서 끈 것 */
   disabled: string[];
 }
@@ -28,6 +30,7 @@ export const DEFAULT_AUTO_PREFS: AutoPrefs = {
   apply: { tasks: true, notes: true, records: true, pages: true, lessons: true, memory: true },
   suggest: true,
   doc_summary: false,
+  ref_classify: true,
   disabled: [],
 };
 /** 하루에 바로 처리하는 계획 수 상한(넘으면 승인으로) */
@@ -42,7 +45,7 @@ export function readAutoPrefs(v: unknown): AutoPrefs {
   const apply = { ...DEFAULT_AUTO_PREFS.apply };
   for (const g of AUTO_GROUPS) if (typeof o.apply?.[g] === 'boolean') apply[g] = o.apply[g];
   const disabled = Array.isArray(o.disabled) ? o.disabled.filter((x: unknown): x is string => typeof x === 'string' && /^[a-z_]{2,30}$/.test(x)).slice(0, 50) : [];
-  return { apply, suggest: typeof o.suggest === 'boolean' ? o.suggest : DEFAULT_AUTO_PREFS.suggest, doc_summary: o.doc_summary === true, disabled };
+  return { apply, suggest: typeof o.suggest === 'boolean' ? o.suggest : DEFAULT_AUTO_PREFS.suggest, doc_summary: o.doc_summary === true, ref_classify: o.ref_classify !== false, disabled };
 }
 
 /** 입력 칸이 이 목록 안에만 있나 */

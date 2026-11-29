@@ -47,6 +47,8 @@ import { LOCAL_TRACK } from '../lib/edition';
 /** AI 가 연 화면(open_screen). AI 창이 가운데 창이면 닫고 연다 — 옆 창이면 그대로 둔다. */
 function openScreen(target: string, id?: string): void {
   const app = useApp.getState();
+  // 업무·수업 보드 바꾸기(2026-11-29 — 단축키 Alt+1·2 와 같은 일을 말로)
+  if (target === 'work_board' || target === 'class_board') return app.setBoardKind(target === 'work_board' ? 'work' : 'class');
   const panel: Panel | null =
     target === 'table' && id
       ? { kind: 'table', tableId: id }

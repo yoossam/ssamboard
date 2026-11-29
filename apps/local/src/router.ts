@@ -124,10 +124,12 @@ export class LocalRouter {
       if (f instanceof Blob) {
         const name = (f as File).name ?? 'file';
         // 크기는 읽기 전에 본다(큰 파일을 통째로 메모리에 올리지 않게)
-        if (f.size > 10 * 1024 * 1024) return json({ statusCode: 413, message: '파일은 10MB 까지입니다.' }, 413);
+        // 자료실은 30MB(교과서 PDF), 나머지는 10MB
+        const cap = path.startsWith('/refs') ? 30 * 1024 * 1024 : 10 * 1024 * 1024;
+        if (f.size > cap) return json({ statusCode: 413, message: `파일은 ${cap / 1024 / 1024}MB 까지입니다.` }, 413);
         const latin1 = String.fromCharCode(...new TextEncoder().encode(name));
         const buffer = (globalThis as any).Buffer.from(await f.arrayBuffer());
-        if (buffer.length > 10 * 1024 * 1024) return json({ statusCode: 413, message: '파일은 10MB 까지입니다.' }, 413);
+        if (buffer.length > cap) return json({ statusCode: 413, message: `파일은 ${cap / 1024 / 1024}MB 까지입니다.` }, 413);
         file = {
           originalname: latin1,
           buffer,

@@ -30,6 +30,8 @@ import { ProjectsController } from './projects/projects.controller';
 import { ProjectsService } from './projects/projects.service';
 import { DocsController } from './docs/docs.controller';
 import { DocsService } from './docs/docs.service';
+import { RefsController } from './refs/refs.controller';
+import { RefsService } from './refs/refs.service';
 import { SuggestionsController } from './auto/suggestions.controller';
 import { SuggestionsService } from './auto/suggestions.service';
 import { LessonsController, PublicLessonController } from './lessons/lessons.controller';
@@ -71,6 +73,7 @@ import { WorkerService } from './worker/worker.service';
     DocsController,
     SuggestionsController,
     LessonsController,
+    RefsController,
     PublicLessonController,
   ],
   providers: [
@@ -94,6 +97,7 @@ import { WorkerService } from './worker/worker.service';
     QuizzesService,
     ProjectsService,
     DocsService,
+    RefsService,
     SuggestionsService,
     LessonsService,
     TuildersService,

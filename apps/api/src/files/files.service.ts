@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { bad, notFound } from '../common/http';
@@ -16,7 +16,7 @@ const MIME: Record<string, string> = { '.xlsx': 'application/vnd.openxmlformats-
 export class FilesService {
   constructor(private readonly db: Db) {}
 
-  private async store(q: Queryable, userId: string, kind: 'edit_source' | 'edit_result' | 'doc_file', name: string, buffer: Buffer): Promise<string> {
+  private async store(q: Queryable, userId: string, kind: 'edit_source' | 'edit_result' | 'doc_file' | 'ref_file', name: string, buffer: Buffer): Promise<string> {
     const ext = extname(name).toLowerCase();
     await mkdir(config.uploadDir, { recursive: true });
     const row = (await q.one<{ id: string }>(`insert into uploads(user_id, filename, size, mime, storage_path, kind) values ($1, $2, $3, $4, '', $5) returning id`, [
@@ -35,6 +35,27 @@ export class FilesService {
   /** 공문 붙임 원본(지우는 때는 워커가 정한다 — 끝낸 뒤 DOC_KEEP_DAYS) */
   saveDocFile(userId: string, name: string, buffer: Buffer, q: Queryable = this.db): Promise<string> {
     return this.store(q, userId, 'doc_file', name, buffer);
+  }
+
+  /** 자료실 원본(서버판·탭 메모리, 지우지 않음 — 선생님이 지울 때까지) */
+  saveRefFile(userId: string, name: string, buffer: Buffer, q: Queryable = this.db): Promise<string> {
+    return this.store(q, userId, 'ref_file', name, buffer);
+  }
+
+  async refFile(userId: string, uploadId: string): Promise<{ name: string; data: string } | null> {
+    const row = await this.db.one<{ filename: string; storage_path: string }>("select filename, storage_path from uploads where id = $1 and user_id = $2 and kind = 'ref_file'", [uploadId, userId]);
+    if (!row?.storage_path) return null;
+    try {
+      return { name: row.filename, data: (await readFile(row.storage_path)).toString('base64') };
+    } catch {
+      return null;
+    }
+  }
+
+  /** 자료실 원본 지우기(선생님이 자료를 지울 때) */
+  async removeRefFile(userId: string, uploadId: string): Promise<void> {
+    const row = await this.db.one<{ storage_path: string }>("delete from uploads where id = $1 and user_id = $2 and kind = 'ref_file' returning storage_path", [uploadId, userId]);
+    if (row?.storage_path) await rm(row.storage_path, { force: true }).catch(() => undefined);
   }
 
   /** 공문 붙임 원본 읽기(AI 정리 때 화면이 받아 AI 창에 붙인다) */

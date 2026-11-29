@@ -58,6 +58,27 @@ async function bootstrap(): Promise<void> {
   app.use((req: Request, _res: Response, next: NextFunction) => runWithBoard(req.headers['x-board'], next));
   // AI 창의 이미지 첨부(최대 4장, 화면에서 줄여 보냄) 때문에 2MB → 16MB(2026-11-27). 다른 요청은 각자 글자 수를 따로 막는다.
   app.useBodyParser('json', { limit: '16mb' });
+  // 자료실 올리기(파일 하나 95MB, 메모리로 받음)는 서버 전체에서 동시에 2개까지 — 큰 파일을 한꺼번에 보내 메모리를 다 쓰지 못하게(코덱스 검토).
+  // 화면은 하나씩 차례로 올린다. 로그인 검사는 뒤의 가드가 한다.
+  let refUploads = 0;
+  app.use('/api/refs', (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'POST' || req.path !== '/') return next();
+    if (refUploads >= 2) {
+      res.status(429).json({ statusCode: 429, message: '다른 파일을 올리는 중이에요. 잠시 뒤 다시 해 주세요.' });
+      return;
+    }
+    refUploads++;
+    let done = false;
+    const release = () => {
+      if (!done) {
+        done = true;
+        refUploads--;
+      }
+    };
+    res.on('finish', release);
+    res.on('close', release);
+    next();
+  });
   // 공유 페이지(/s/<열쇠>)와 학생 퀴즈(/q/<열쇠>)는 /api 밖에서 로그인 없이 연다(shares.controller.ts, quizzes.controller.ts)
   app.setGlobalPrefix('api', {
     exclude: [

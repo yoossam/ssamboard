@@ -30,6 +30,7 @@ export const CAPABILITIES: Capability[] = [
   { id: 'results', label: '처리 결과·비용', example: '남은 일 있어? 이번 달 AI 얼마 썼어?', tools: ['list_followups', 'get_ai_cost'], level: 'read' },
   { id: 'memory', label: 'AI 기억', example: '앞으로 회의록은 세 줄로 써 줘 — 기억해', tools: ['remember', 'forget'], level: 'approve' },
   { id: 'files', label: '엑셀·한글 파일 고치기', example: '이 양식 날짜를 12월 5일로 채워 줘', tools: ['edit_file'], level: 'approve' },
+  { id: 'materials', label: '자료실(업무·수업)', example: '작년 정보 교육 계획서 내용으로 결과 보고서 써 줘', tools: ['find_materials', 'read_material'], level: 'auto' },
   { id: 'docs', label: '공문함', example: '이 공문 정리해 줘', tools: ['list_docs', 'update_doc'], level: 'auto' },
   { id: 'projects', label: '사업 카드·보고서', example: '이 사업 보고서 초안 써 줘', tools: ['list_projects', 'create_project', 'update_project', 'add_project_log'], level: 'auto' },
   { id: 'pages', label: '안내 페이지', example: '체험학습 안내 페이지 만들어 줘', tools: ['create_page', 'update_page', 'publish_page'], level: 'external' },

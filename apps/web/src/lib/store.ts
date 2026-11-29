@@ -32,7 +32,8 @@ export type Panel =
   | { kind: 'suggestions' }
   | { kind: 'week' }
   | { kind: 'lesson'; lessonId: string }
-  | { kind: 'lessons' };
+  | { kind: 'lessons' }
+  | { kind: 'refs' };
 
 export type SettingsTab = 'general' | 'ai' | 'menu' | 'memory' | 'security' | 'connect' | 'devices' | 'drive' | 'data';
 export type AiLayout = 'modal' | 'panel';

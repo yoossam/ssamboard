@@ -187,7 +187,7 @@ export class AnthropicAdapter implements LlmAdapter {
       model: req.model,
       max_tokens: req.maxTokens ?? 4000,
       system: req.system,
-      messages: [{ role: 'user', content: req.user }],
+      messages: [{ role: 'user', content: req.blocks?.length ? [...req.blocks, { type: 'text', text: req.user }] : req.user }],
       output_config: { format: { type: 'json_schema', schema: req.schema } },
     });
     const body: any = await res.json();

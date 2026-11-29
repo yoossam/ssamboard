@@ -28,6 +28,8 @@ import { DocsService } from '../../api/src/docs/docs.service';
 import { SuggestionsController } from '../../api/src/auto/suggestions.controller';
 import { SuggestionsService } from '../../api/src/auto/suggestions.service';
 import { LessonsController } from '../../api/src/lessons/lessons.controller';
+import { RefsController } from '../../api/src/refs/refs.controller';
+import { RefsService } from '../../api/src/refs/refs.service';
 import { LessonsService } from '../../api/src/lessons/lessons.service';
 import { QuizzesService } from '../../api/src/quizzes/quizzes.service';
 import { TuildersController } from '../../api/src/tuilders/tuilders.controller';
@@ -99,6 +101,8 @@ export async function createLocalApp(db: LocalDb, who: LocalIdentity, opts: Loca
   const projects = new ProjectsService(anyDb);
   const docs = new DocsService(anyDb, files, notifications, llm);
   const lessons = new LessonsService(anyDb);
+  // 드라이브판: 원본은 내 구글 드라이브 '쌤보드 자료실' 폴더에(설정 → 연결의 구글 연결, drive.file)
+  const refs = new RefsService(anyDb, files, llm, { driveToken: (uid) => connectors.driveToken(uid) });
   const commands = new CommandsService(anyDb, boards, items, tables, notifications, connectors, menus, shares, memory, files, quizzes, projects, docs, lessons);
   const suggestions = new SuggestionsService(anyDb, commands);
   const ai = new AiService(anyDb, llm, commands, boards, items, tables, notifications, menus, shares, memory, files, quizzes, new TuildersService(), projects, docs, connectors, lessons);
@@ -203,6 +207,7 @@ export async function createLocalApp(db: LocalDb, who: LocalIdentity, opts: Loca
       new DocsController(docs),
       new SuggestionsController(suggestions),
       new LessonsController(lessons),
+      new RefsController(refs),
       new TuildersController(new TuildersService()),
     ],
     authCtx,

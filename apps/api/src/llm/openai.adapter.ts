@@ -200,7 +200,7 @@ export class OpenAiAdapter implements LlmAdapter {
     const res = await this.post(req.apiKey, {
       model: req.model,
       instructions: req.system,
-      input: [{ role: 'user', content: req.user }],
+      input: req.blocks?.length ? toInput([{ role: 'user', content: [...req.blocks, { type: 'text', text: req.user }] }]) : [{ role: 'user', content: req.user }],
       max_output_tokens: req.maxTokens ?? 4000,
       text: {
         format: {

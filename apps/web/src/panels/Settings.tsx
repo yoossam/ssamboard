@@ -129,7 +129,8 @@ function AutoSection({ settings }: { settings: SettingsDto }) {
       <p className="text-sm font-bold">AI 자동 처리</p>
       <p className="text-xs leading-relaxed text-sub">
         <b>바로 처리</b>: 말로 시킨 작은 일(새로 넣기·제목·색·순서·기록 한 줄·요약·초안)은 승인 없이 반영하고 [되돌리기]를 남깁니다(하루 30건). 완료·마감·옮기기·지우기·여러 개·바깥(구글·공유·게시)·AI
-        기억, 첨부·공문을 읽은 대화는 늘 승인. <b>제안</b>: 행사 1주 전 준비·되풀이 일·내일 마감 알림(AI 비용 없음). <b>공문 도착 요약</b>: 글자를 뽑은 붙임만 내 AI 로 보내 요약(하루 20건, 비용 듦).
+        기억, 첨부·공문을 읽은 대화는 늘 승인. <b>제안</b>: 행사 1주 전 준비·되풀이 일·내일 마감 알림(AI 비용 없음). <b>공문 도착 요약</b>: 글자를 뽑은 붙임만 내 AI 로 보내 요약(하루 20건, 비용 듦).{' '}
+        <b>자료실 AI 분류</b>: 끌어다 놓은 자료를 AI 가 보고 종류·과목·단원(사업)·두 줄 요약, 그림·스캔본은 글자도 읽음(하루 40건, 끄면 파일 이름으로만 나눔).
       </p>
       {AUTO_GROUPS.map((g) => (
         <Toggle key={g} label={`바로 처리 · ${AUTO_GROUP_LABEL[g]}`} on={prefs.apply[g]} onChange={(on) => void save({ ...prefs, apply: { ...prefs.apply, [g]: on } })} />
@@ -138,6 +139,7 @@ function AutoSection({ settings }: { settings: SettingsDto }) {
         <Toggle label="제안 · 행사 준비·되풀이·내일 마감" on={prefs.suggest} onChange={(on) => void save({ ...prefs, suggest: on })} />
       </div>
       <Toggle label="공문 도착 요약(AI 비용)" on={prefs.doc_summary} onChange={(on) => void save({ ...prefs, doc_summary: on })} />
+      <Toggle label="자료실 AI 분류(AI 비용)" on={prefs.ref_classify} onChange={(on) => void save({ ...prefs, ref_classify: on })} />
     </section>
   );
 }

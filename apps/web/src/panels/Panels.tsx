@@ -1,3 +1,4 @@
+import { RefsPanel } from '../board/refs';
 import { LessonPanel, LessonsPanel } from '../board/lesson';
 import { SuggestionsPanel, WeekPanel } from './Auto';
 import { BoardBgPicker } from '../board/boardStyle';
@@ -784,6 +785,8 @@ function PanelView({ panel }: { panel: Panel }) {
       return <LessonPanel lessonId={panel.lessonId} />;
     case 'lessons':
       return <LessonsPanel />;
+    case 'refs':
+      return <RefsPanel />;
     default:
       return null;
   }

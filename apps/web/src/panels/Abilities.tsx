@@ -94,6 +94,7 @@ const WORK: Group[] = [
     items: [
       { icon: 'plus', title: '블록 추가', desc: '위쪽 [+ 블록]을 누르면 자주 넣는 블록이 나오고, 하나를 누르면 바로 빈 곳에 놓입니다(메모·할 일·일정·표·수업 자료…).', panel: { kind: 'add-block' } },
       { icon: 'modal', title: '스티커로 접기', desc: '블록 ⋯ → 스티커로 접기: 제목만 남겨 자리만 차지하게 하고, 누르면 큰 창으로 봅니다.' },
+      { icon: 'grid', title: '업무 ↔ 수업 단축키', desc: 'Alt+1 업무 · Alt+2 수업 · Alt+` 오가기(맥은 ⌥). 위쪽 [업무 | 수업]을 눌러도 됩니다.' },
       {
         icon: 'drag',
         title: '옮기기·크기·자리 고정',

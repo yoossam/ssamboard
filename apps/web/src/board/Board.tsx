@@ -1,3 +1,4 @@
+import { RefDropZone } from './refs';
 import { useSuggestions } from '../panels/Auto';
 import { VoiceButton } from '../ai/Voice';
 import { NOTICE_PROMPT } from '../lib/prompts';
@@ -150,9 +151,26 @@ function StickerCard({ block }: { block: BlockDto }) {
 }
 
 /** 업무 | 수업 보드 전환(기기마다 기억 — 교실 TV 와 휴대폰이 따로 — 2026-11-28 두 보드) */
+/** 업무·수업 단축키(2026-11-29 선생님): Alt+1 업무 · Alt+2 수업 · Alt+\` 오가기(맥은 ⌥). 글 쓰는 칸에서도 된다(Alt 조합이라 글자와 안 겹침) */
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+export const BOARD_KEY_HINT = isMac ? '⌥1 업무 · ⌥2 수업 · ⌥` 오가기' : 'Alt+1 업무 · Alt+2 수업 · Alt+` 오가기';
+
 function BoardSwitch() {
   const kind = useApp((s) => s.boardKind);
   const setBoardKind = useApp((s) => s.setBoardKind);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      // e.code 로 본다 — 맥의 ⌥ 는 글자(¡ 등)를 만들어 e.key 가 바뀐다
+      const cur = useApp.getState().boardKind;
+      const next = e.code === 'Digit1' ? 'work' : e.code === 'Digit2' ? 'class' : e.code === 'Backquote' ? (cur === 'work' ? 'class' : 'work') : null;
+      if (!next) return;
+      e.preventDefault();
+      if (next !== cur) setBoardKind(next);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setBoardKind]);
   return (
     <div role="tablist" aria-label="보드" className="ml-1 flex h-8 shrink-0 items-center rounded-full border bg-ground p-0.5">
       {BOARD_KINDS.map((k) => (
@@ -161,6 +179,8 @@ function BoardSwitch() {
           type="button"
           role="tab"
           aria-selected={kind === k}
+          title={`${BOARD_KIND_LABEL[k]} 보드 (${BOARD_KEY_HINT})`}
+          aria-keyshortcuts={k === 'work' ? 'Alt+1' : 'Alt+2'}
           onClick={() => kind !== k && setBoardKind(k)}
           className={`h-7 rounded-full px-3 text-sm font-bold transition ${kind === k ? 'bg-accent text-white shadow-sm' : 'text-sub hover:text-ink'}`}
         >
@@ -763,6 +783,10 @@ function QuickTasks({ onFiles, onText }: { onFiles: (files: File[], prompt?: str
           <Icon name="archive" size={16} className="text-accent" />
           수업 보관함
         </button>
+        <button type="button" className={chip} onClick={() => useApp.getState().open({ kind: 'refs' })} title="수업 보드에 끌어다 놓은 교과서·활동지·사진 — 자동 분류">
+          <Icon name="clip" size={16} className="text-accent" />
+          자료실
+        </button>
         <button type="button" className={chip} onClick={() => ready() && onText('방금 낸 퀴즈 결과를 정리해 줘')} title="마감한 퀴즈의 많이 틀린 문항·오답·다시 설명할 점">
           <Icon name="sparkle" size={16} className="text-accent" />
           결과 정리
@@ -782,6 +806,10 @@ function QuickTasks({ onFiles, onText }: { onFiles: (files: File[], prompt?: str
       <button type="button" className={chip} onClick={() => ready() && onText('구글 설문 만들어 줘 — 주제: ')} title="주제와 문항을 적으면 구글 설문과 응답 표를 만들어 줍니다">
         <Icon name="sheet" size={16} className="text-accent" />
         설문 만들기
+      </button>
+      <button type="button" className={chip} onClick={() => useApp.getState().open({ kind: 'refs' })} title="보드에 끌어다 놓은 계획서·보고서·양식·공문 자료 — 자동 분류, AI 가 찾아 읽고 문서 작업">
+        <Icon name="clip" size={16} className="text-accent" />
+        자료실
       </button>
       <input
         ref={notice}
@@ -868,6 +896,16 @@ function AiBar() {
       />
       <form
         className="mx-auto flex h-[52px] w-full max-w-[720px] items-center gap-2 rounded-[26px] border border-field bg-card pr-1.5 pl-4 shadow-lg focus-within:border-accent"
+        // 입력창에 놓은 파일은 이 대화에만 붙인다(자료실로 가지 않음 — refs.tsx 는 막힌 끌어 놓기를 건너뛴다)
+        onDragOver={(e) => {
+          if (Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          const dropped = filesFrom(e.dataTransfer);
+          if (dropped.length === 0) return;
+          e.preventDefault();
+          void sendImages(dropped);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -958,6 +996,7 @@ export function Board() {
   return (
     <div data-board-bg={boardBg(board?.theme?.bg)} className="flex h-dvh flex-col" style={{ paddingRight: sidePanel ? AI_PANEL_WIDTH : 0 }}>
       <TopBar />
+      <RefDropZone />
       {board && blocks.length > 0 && <TodayBar blocks={blocks} />}
       <main className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto ${phone ? 'p-2' : 'p-2.5'}`}>
         {error ? (

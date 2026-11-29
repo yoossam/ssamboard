@@ -205,7 +205,7 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
     await this.db.query(`delete from ai_commands where status in ('proposed', 'cancelled') and created_at < now() - interval '7 days'`);
     // 미리보기만 하고 표로 만들지 않은 업로드는 하루 뒤에 지운다.
     const stale = await this.db.query<{ id: string; storage_path: string }>(
-      `delete from uploads where table_id is null and kind <> 'doc_file' and created_at < now() - interval '1 day' returning id, storage_path`,
+      `delete from uploads where table_id is null and kind not in ('doc_file', 'ref_file') and created_at < now() - interval '1 day' returning id, storage_path`,
     );
     for (const u of stale) if (u.storage_path) await unlink(u.storage_path).catch(() => undefined);
     // 공문함: 끝낸 지 DOC_KEEP_DAYS 가 지난 공문의 원본 파일은 지운다(목록·요약·뽑은 글은 남김 — 세 모델 합의 B)

@@ -14,6 +14,7 @@ import { FilesService } from '../../api/src/files/files.service';
 import { QuizzesService } from '../../api/src/quizzes/quizzes.service';
 import { ProjectsService } from '../../api/src/projects/projects.service';
 import { DocsService } from '../../api/src/docs/docs.service';
+import { RefsService } from '../../api/src/refs/refs.service';
 import { LessonsService } from '../../api/src/lessons/lessons.service';
 import { TuildersService } from '../../api/src/tuilders/tuilders.service';
 import { runWithBoard } from '../src/shim/board-context';
@@ -871,6 +872,17 @@ export async function run() {
     () => 'still',
     (e: any) => e.message,
   );
+  // 자료실(2026-11-29): 업무 보드에 올린 글 자료 → 쪽 나누기·이름 분류 → 글 검색 → 쪽 읽기(구글 연결 없음 — 탭 메모리)
+  const refsSvc = new RefsService(db as any, filesSvc, {} as any, { driveToken: async () => Promise.reject(new Error('구글 연결 없음')) });
+  const plan = '2026 정보 교육 운영 계획\n' + '1. 목적: 디지털 소양 함양\n'.repeat(200) + '2. 예산: 코딩 로봇 구입 300만 원\n3. 일정: 5월 코딩 캠프';
+  const added = await runWithBoard('work', () => refsSvc.addFile(meRow.id, '2026 정보교육 운영계획.txt', Buffer.from(plan)));
+  const found = await refsSvc.search(meRow.id, '코딩 로봇 예산');
+  const read = await refsSvc.read(meRow.id, found.hits[0]?.id ?? '', String(found.hits[0]?.page ?? ''));
+  out.refs = {
+    added: { area: added.area, kind: added.kind, pages: added.pages > 1, in_drive: added.in_drive, available: added.available },
+    hit: found.hits[0] ? { id: found.hits[0].id.startsWith('ref:'), last: found.hits[0].page === found.hits[0].pages } : null,
+    read: read.pages.map((p) => p.text.includes('코딩 로봇 구입 300만 원')),
+  };
   config.shareMode = 'drive';
   out.changes = changes;
   await db.close();

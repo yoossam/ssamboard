@@ -61,6 +61,8 @@ export interface LlmJsonRequest {
   /** JSON Schema. 모든 object에 additionalProperties: false가 있어야 한다. */
   schema: Record<string, unknown>;
   maxTokens?: number;
+  /** 함께 볼 그림·PDF(image·document 블록) — 자료실 분류(2026-11-29) */
+  blocks?: LlmBlock[];
 }
 
 export interface LlmToolResult {
