@@ -548,4 +548,29 @@ create table official_doc_files (
 create index official_doc_files_doc on official_doc_files(doc_id);
 `,
   },
+  {
+    // AI 자동 처리·오늘의 제안함(2026-11-29 세 모델 합의): 사용자별 자동 설정, 바로 처리한 계획 표시, 규칙·공문 요약 제안.
+    name: '019_auto',
+    sql: /* sql */ `
+alter table users add column auto_prefs jsonb not null default '{}';
+alter table ai_commands add column auto boolean not null default false;
+alter table official_docs add column auto_summarized_at timestamptz;
+alter table conversations add column tainted boolean not null default false;
+create table suggestions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  board_kind text not null default 'work' check (board_kind in ('work', 'class')),
+  kind text not null check (kind in ('event_prep', 'recurring', 'doc')),
+  source_key text not null,
+  title text not null,
+  detail text not null default '',
+  calls jsonb not null default '[]',
+  status text not null default 'new' check (status in ('new', 'accepted', 'dismissed')),
+  created_at timestamptz not null default now(),
+  decided_at timestamptz
+);
+create unique index suggestions_source on suggestions(user_id, source_key);
+create index suggestions_new on suggestions(user_id, status, created_at);
+`,
+  },
 ];

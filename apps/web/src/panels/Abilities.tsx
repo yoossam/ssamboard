@@ -30,6 +30,12 @@ const WORK: Group[] = [
   {
     title: '학교 업무 흐름',
     items: [
+      {
+        icon: 'sparkle',
+        title: '오늘의 제안·이번 주',
+        desc: '행사 1주 전 준비·되풀이 일·공문 할 일을 미리 챙겨 [제안]에 모읍니다. [이번 주]에서 마감·일정·공문을 한눈에.',
+        panel: { kind: 'suggestions' },
+      },
       { icon: 'mic', title: '말로 입력하기', desc: '입력줄의 🎤를 누르고 말하면 글로 채워 줍니다(바로 보내지 않음). 휴대폰에서 편하고, 학생 이름은 말하지 마세요.' },
       {
         icon: 'clip',

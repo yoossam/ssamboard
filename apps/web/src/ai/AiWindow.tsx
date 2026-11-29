@@ -501,6 +501,7 @@ function PlanCard({ msg }: { msg: AiMsg }) {
             </p>
           </div>
         )}
+        {plan.status === 'applied' && plan.auto && <Notice tone="info">설정에 따라 승인 없이 바로 반영했어요. 아니면 [되돌리기]를 누르세요(설정 → AI 기능에서 끌 수 있어요).</Notice>}
         {plan.status === 'applied' && (
           <>
             <ButtonRow>

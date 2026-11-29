@@ -5,7 +5,7 @@ import { TuildersService } from '../tuilders/tuilders.service';
 import { boardKind } from '../common/board-context';
 import { QuizzesService } from '../quizzes/quizzes.service';
 import { Injectable } from '@nestjs/common';
-import { answerLabel, maskDeep, maskPii, type AiStreamEvent, type BoardKind, followUps } from '@jarvis/shared';
+import { answerLabel, maskDeep, maskPii, type AiStreamEvent, type BoardKind, followUps, AUTO_DAILY_MAX, AUTO_MAX_STEPS, autoGroupOf, readAutoPrefs, allowedTools } from '@jarvis/shared';
 import type { UserRow } from '../auth/auth.types';
 import { BoardsService } from '../boards/boards.service';
 import { bad, isUuid } from '../common/http';
@@ -151,6 +151,9 @@ export const VIEW_GUIDE = [
 ].join('\n');
 
 /** AI 창의 한 차례 대화. 읽기 도구는 바로 실행하고, 쓰기 도구는 계획에 담아 승인을 기다린다(4.0). */
+/** 바깥에서 온 글을 돌려주는 읽기 도구 — 이걸 읽은 차례에는 바로 처리하지 않는다(공문·API·설문 응답·웹훅 알림·퀴즈 답) */
+const EXTERNAL_READS = new Set(['list_docs', 'call_api', 'quiz_results', 'query_table', 'list_tables', 'list_notifications', 'list_projects']);
+
 @Injectable()
 export class AiService {
   constructor(
@@ -188,6 +191,7 @@ export class AiService {
     const blockIds = (Array.isArray(req.context_block_ids) ? req.context_block_ids : []).filter(isUuid).slice(0, 5);
 
     const ctx = await this.llm.context(user);
+    const allowed = allowedTools(readAutoPrefs(user.auto_prefs).disabled);
     const conversationId = await this.conversation(user.id, req.conversation_id, typed);
     // 요약해 둔 앞부분 뒤의 최근 10개만 보낸다(앞부분은 <conversation_summary>)
     const conv = await this.db.one<{
@@ -231,6 +235,10 @@ export class AiService {
           .map((l) => l.slice(0, 500))
       : [];
     const links = findGoogleLinks([typed, ...attachedLinks].join(' '));
+    // 바로 처리(2026-11-29): 첨부·붙여넣은 자료·링크·공문 같은 바깥 글을 읽은 차례에는 바로 처리하지 않는다(그 글이 AI 를 움직이지 못하게)
+    // 이 대화가 전에 바깥 글을 읽었거나(오염 표시), 고른 블록 내용을 함께 보냈으면 이 차례도 승인(코덱스 방어 검토)
+    const tainted = (await this.db.one<{ tainted: boolean }>('select tainted from conversations where id = $1', [conversationId]))?.tainted === true;
+    const seen = { external: tainted || blockIds.length > 0 || fileCount > 0 || data.length > 0 || links.length > 0 };
     for (const link of links) {
       const read = await readGoogleLink(link);
       emit({
@@ -282,7 +290,8 @@ export class AiService {
         system: systemPrompt(user, memoryText),
         systemTail: systemTail(user, new Date(), kind),
         messages,
-        tools: ALL_TOOLS,
+        // 설정 → AI 기능에서 끈 기능의 도구는 주지 않는다(2026-11-29 대원칙)
+        tools: ALL_TOOLS.filter((t) => allowed.has(t.name)),
         maxTokens: 16_000,
         signal,
         onText: (delta) => emit({ type: 'text', delta }),
@@ -298,7 +307,7 @@ export class AiService {
           name: call.name,
           label: TOOL_LABEL[call.name] ?? call.name,
         });
-        results.push(await this.handleTool(user, call, steps, emit, kind));
+        results.push(await this.handleTool(user, call, steps, emit, kind, seen));
       }
       messages.push({ role: 'assistant', content: turn.content }, ctx.adapter.toolResults(results));
       if (round === MAX_ROUNDS - 1)
@@ -319,11 +328,22 @@ export class AiService {
       answer.trim() || (steps.length > 0 ? `변경 계획 ${steps.length}건을 제안했습니다.` : '(답이 비어 있습니다.)'),
       ctx.adapter.provider,
     ]);
-    if (steps.length > 0)
-      emit({
-        type: 'plan',
-        command: await this.commands.propose(user.id, saved?.id ?? null, steps, kind),
-      });
+    if (steps.length > 0) {
+      const proposed = await this.commands.propose(user.id, saved?.id ?? null, steps, kind);
+      // 바로 처리(2026-11-29 세 모델 합의) — 말로 시킨 작은 쌤보드 안 일만, 갈래 설정·하루 한도 안에서. 실패하면 승인 대기로 남긴다
+      let command = proposed;
+      if (this.autoEligible(user, steps, seen.external) && (await this.reserveAuto(user.id, proposed.id))) {
+        try {
+          command = await this.commands.apply(user, proposed.id);
+        } catch {
+          // 반영 뒤 읽기만 실패했을 수도 있다 — 실제 상태를 다시 읽어 보인다
+          await this.db.query("update ai_commands set auto = false where id = $1 and user_id = $2 and status = 'proposed'", [proposed.id, user.id]);
+          command = await this.commands.get(user.id, proposed.id).catch(() => proposed);
+        }
+      }
+      emit({ type: 'plan', command });
+    }
+    if (seen.external) await this.db.query('update conversations set tainted = true where id = $1 and not tainted', [conversationId]);
     await this.db.query('update conversations set updated_at = now() where id = $1', [conversationId]);
     emit({ type: 'done', conversation_id: conversationId });
     // 대화가 길어졌으면 앞부분을 요약해 둔다(다음 요청부터 요약 + 최근 10개만 보낸다). 실패해도 대화는 그대로.
@@ -420,7 +440,16 @@ export class AiService {
     return out;
   }
 
-  private async handleTool(user: UserRow, call: LlmToolCall, steps: StoredStep[], emit: (event: AiStreamEvent) => void, kind: BoardKind): Promise<LlmToolResult> {
+  private async handleTool(
+    user: UserRow,
+    call: LlmToolCall,
+    steps: StoredStep[],
+    emit: (event: AiStreamEvent) => void,
+    kind: BoardKind,
+    seen: { external: boolean } = { external: true },
+  ): Promise<LlmToolResult> {
+    if (!allowedTools(readAutoPrefs(user.auto_prefs).disabled).has(call.name))
+      return { id: call.id, content: '이 기능은 설정 → AI 기능에서 꺼져 있어 쓸 수 없습니다. 사용자에게 그렇게 알려 주세요.', isError: true };
     try {
       if (call.name === 'open_screen')
         return {
@@ -431,11 +460,13 @@ export class AiService {
         const prepared = await this.commands.prepare(user, call.name, call.input ?? {});
         if (!prepared.ok) return { id: call.id, content: prepared.error, isError: true };
         steps.push(prepared.step);
+        const auto = this.autoEligible(user, steps, seen.external);
         return {
           id: call.id,
-          content: `변경 계획의 ${steps.length}번째 단계로 담았습니다(${prepared.step.title}: ${prepared.step.detail}). 사용자가 승인해야 반영됩니다.`,
+          content: `변경 계획의 ${steps.length}번째 단계로 담았습니다(${prepared.step.title}: ${prepared.step.detail}). ${auto ? '설정에 따라 승인 없이 바로 반영되고, 사용자가 되돌릴 수 있습니다.' : '사용자가 승인해야 반영됩니다.'}`,
         };
       }
+      if (EXTERNAL_READS.has(call.name)) seen.external = true;
       const result = await this.read(user, call.name, call.input ?? {}, kind);
       const body = JSON.stringify(maskDeep(result));
       return {
@@ -449,6 +480,27 @@ export class AiService {
         isError: true,
       };
     }
+  }
+
+  /** 이 계획을 승인 없이 바로 반영해도 되나 — 바깥 글을 읽지 않았고, 단계 수 안이고, 모든 단계가 켜 둔 갈래 */
+  private autoEligible(user: UserRow, steps: StoredStep[], external: boolean): boolean {
+    if (external || steps.length === 0 || steps.length > AUTO_MAX_STEPS) return false;
+    const prefs = readAutoPrefs(user.auto_prefs);
+    return steps.every((s) => {
+      const g = autoGroupOf(s.tool, (s.input ?? {}) as Record<string, any>);
+      return g !== null && prefs.apply[g];
+    });
+  }
+
+  /** 하루 한도 안이면 이 명령을 '바로 처리'로 표시한다 — 사용자별 잠금 안에서 세고 표시(동시 요청 경쟁 방지, 코덱스 검토) */
+  private async reserveAuto(userId: string, commandId: string): Promise<boolean> {
+    return this.db.tx(async (q) => {
+      await q.query("select pg_advisory_xact_lock(hashtext('auto:' || $1::text))", [userId]);
+      const r = await q.one<{ n: number }>("select count(*)::int as n from ai_commands where user_id = $1 and auto and created_at > now() - interval '1 day'", [userId]);
+      if ((r?.n ?? 0) >= AUTO_DAILY_MAX) return false;
+      await q.query('update ai_commands set auto = true where id = $1 and user_id = $2', [commandId, userId]);
+      return true;
+    });
   }
 
   /** 화면 열기(open_screen): 대상이 이 사용자 것인지 확인하고 화면에 알린다. 바꾸는 것이 없어 승인 없이 바로. */

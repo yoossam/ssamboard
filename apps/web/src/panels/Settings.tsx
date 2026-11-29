@@ -12,9 +12,13 @@ import {
   BOARD_KIND_LABEL,
   checkApiSpec,
   type ApiConnectionDto,
+  AUTO_GROUPS,
+  AUTO_GROUP_LABEL,
+  CAPABILITIES,
+  CAPABILITY_LEVEL_LABEL,
 } from '@jarvis/shared';
 import { Icon } from '../components/Icon';
-import { Button, ButtonRow, Empty, Field, IconButton, inputClass, monoInput, Notice, PinField, Sheet, Tabs, Tag } from '../components/ui';
+import { Button, ButtonRow, Empty, Field, IconButton, inputClass, monoInput, Notice, PinField, Sheet, Tabs, Tag, Toggle } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { LOCAL_TRACK } from '../lib/edition';
 import { DriveTab } from '../local-shell/DriveTab';
@@ -104,6 +108,81 @@ function ApiKeyBox({ settings, provider, active }: { settings: SettingsDto; prov
   );
 }
 
+/**
+ * AI 자동 처리(2026-11-29 세 모델 합의 — docs/AI_AUTONOMY_2026-11-29.md).
+ * 바로 처리: 말로 시킨 작은 쌤보드 안 일은 승인 없이(갈래별, 하루 30건, 되돌리기). 첨부·공문을 읽은 차례는 늘 승인.
+ * 제안: 행사 1주 전·되풀이·내일 마감 알림(AI 비용 0). 공문 도착 요약은 AI 비용이 들어 기본 끔.
+ */
+function AutoSection({ settings }: { settings: SettingsDto }) {
+  const toast = useApp((s) => s.toast);
+  const prefs = settings.auto_prefs;
+  const save = async (next: typeof prefs) => {
+    try {
+      await api.put('/settings', { auto_prefs: next });
+      await refresh('settings');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  };
+  return (
+    <section className="space-y-2 rounded-[10px] border p-3" data-auto-settings>
+      <p className="text-sm font-bold">AI 자동 처리</p>
+      <p className="text-xs leading-relaxed text-sub">
+        <b>바로 처리</b>: 말로 시킨 작은 일(새로 넣기·제목·색·순서·기록 한 줄·요약·초안)은 승인 없이 반영하고 [되돌리기]를 남깁니다(하루 30건). 완료·마감·옮기기·지우기·여러 개·바깥(구글·공유·게시)·AI
+        기억, 첨부·공문을 읽은 대화는 늘 승인. <b>제안</b>: 행사 1주 전 준비·되풀이 일·내일 마감 알림(AI 비용 없음). <b>공문 도착 요약</b>: 글자를 뽑은 붙임만 내 AI 로 보내 요약(하루 20건, 비용 듦).
+      </p>
+      {AUTO_GROUPS.map((g) => (
+        <Toggle key={g} label={`바로 처리 · ${AUTO_GROUP_LABEL[g]}`} on={prefs.apply[g]} onChange={(on) => void save({ ...prefs, apply: { ...prefs.apply, [g]: on } })} />
+      ))}
+      <div className="border-t border-rule pt-2">
+        <Toggle label="제안 · 행사 준비·되풀이·내일 마감" on={prefs.suggest} onChange={(on) => void save({ ...prefs, suggest: on })} />
+      </div>
+      <Toggle label="공문 도착 요약(AI 비용)" on={prefs.doc_summary} onChange={(on) => void save({ ...prefs, doc_summary: on })} />
+    </section>
+  );
+}
+
+/**
+ * 설정 → AI 기능(2026-11-29 선생님 대원칙): 앱 기능은 AI 기능으로 등록하고 여기서 켜고 끈다. AI 는 켜진 기능만 조합해 처리한다.
+ * 목록은 @jarvis/shared capabilities.ts 하나에서 온다(새 기능을 만들면 거기 등록 — 시험이 빠짐을 잡는다).
+ */
+function AiTab({ settings }: { settings: SettingsDto }) {
+  const toast = useApp((s) => s.toast);
+  const prefs = settings.auto_prefs;
+  const off = new Set(prefs.disabled);
+  const save = async (disabled: string[]) => {
+    try {
+      await api.put('/settings', { auto_prefs: { ...prefs, disabled } });
+      await refresh('settings');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  };
+  return (
+    <div className="space-y-4" data-ai-tab>
+      <section className="space-y-1 rounded-[10px] border p-3">
+        <p className="text-sm font-bold">AI 가 쓸 기능</p>
+        <p className="text-xs leading-relaxed text-sub">
+          켜 둔 기능을 AI 가 골라 <b>함께 묶어</b> 처리합니다(예: 공문 정리 → 할 일 넣기 → 안내 페이지 초안). 끈 기능은 AI 가 아예 쓰지 않습니다. 바꾸는 일은 위험도에 따라 바로 처리되거나 승인을
+          거칩니다.
+        </p>
+        {CAPABILITIES.filter((c) => !(c.server && LOCAL_TRACK)).map((c) => (
+          <div key={c.id} className="border-t border-rule pt-1 first-of-type:border-0">
+            <Toggle
+              label={`${c.label} · ${CAPABILITY_LEVEL_LABEL[c.level]}${c.core ? ' · 기본(끌 수 없음)' : ''}`}
+              on={c.core || !off.has(c.id)}
+              disabled={c.core}
+              onChange={(on) => void save(on ? prefs.disabled.filter((x) => x !== c.id) : [...prefs.disabled, c.id])}
+            />
+            <p className="-mt-1.5 pb-1 text-xs text-sub">예: “{c.example}”</p>
+          </div>
+        ))}
+      </section>
+      <AutoSection settings={settings} />
+    </div>
+  );
+}
+
 function GeneralTab({ settings }: { settings: SettingsDto }) {
   const toast = useApp((s) => s.toast);
   const [timezone, setTimezone] = useState(settings.timezone);
@@ -179,6 +258,10 @@ function GeneralTab({ settings }: { settings: SettingsDto }) {
       {settings.providers.map((p) => (
         <ApiKeyBox key={p.id} settings={settings} provider={p} active={settings.llm_provider === p.id} />
       ))}
+
+      <p className="text-xs text-sub">
+        AI 가 쓸 기능과 바로 처리·제안은 <b>설정 → AI 기능</b>에서 정합니다.
+      </p>
 
       <div className="rounded-[10px] border p-3">
         <div className="flex items-center justify-between gap-2">
@@ -952,6 +1035,7 @@ export function SettingsPanel({ initialTab }: { initialTab?: SettingsTab }) {
           LOCAL_TRACK
             ? [
                 { id: 'general', label: '일반', icon: 'settings' },
+                { id: 'ai', label: 'AI 기능', icon: 'sparkle' },
                 { id: 'menu', label: '메뉴', icon: 'grid' },
                 { id: 'memory', label: '기억', icon: 'memo' },
                 { id: 'drive', label: '드라이브', icon: 'save' },
@@ -959,6 +1043,7 @@ export function SettingsPanel({ initialTab }: { initialTab?: SettingsTab }) {
               ]
             : [
                 { id: 'general', label: '일반', icon: 'settings' },
+                { id: 'ai', label: 'AI 기능', icon: 'sparkle' },
                 { id: 'menu', label: '메뉴', icon: 'grid' },
                 { id: 'memory', label: '기억', icon: 'memo' },
                 { id: 'security', label: '보안', icon: 'lock' },
@@ -973,6 +1058,8 @@ export function SettingsPanel({ initialTab }: { initialTab?: SettingsTab }) {
           <Empty>{errorMessage(error)}</Empty>
         ) : !settings ? (
           <Empty>불러오는 중입니다</Empty>
+        ) : tab === 'ai' ? (
+          <AiTab settings={settings} />
         ) : tab === 'menu' ? (
           <MenuTab settings={settings} />
         ) : tab === 'memory' ? (

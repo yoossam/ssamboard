@@ -303,6 +303,8 @@ export interface CommandDto {
   shares?: { id: string; title: string; url: string; revoked: boolean; /** 만든 때 사본(드라이브 트랙 구글 문서) — 보드를 고쳐도 바뀌지 않는다 */ snapshot?: boolean }[];
   /** 바깥(구글)에 만든 시트·문서·슬라이드(2026-11-29) — 되돌려도 남는다 */
   externals?: { label: string; url: string; share: 'private' | 'view' | 'edit' }[];
+  /** 승인 없이 바로 반영한 것(2026-11-29 바로 처리) */
+  auto?: boolean;
   /** 지금 되돌릴 수 있는지(가장 최근에 적용한 것만) */
   undoable?: boolean;
 }
@@ -332,6 +334,8 @@ export interface SessionDto {
 }
 
 export interface SettingsDto {
+  /** AI 자동 처리 설정(2026-11-29) */
+  auto_prefs: import('./auto').AutoPrefs;
   timezone: string;
   monthly_budget: number;
   llm_provider: string;

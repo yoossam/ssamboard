@@ -1,3 +1,4 @@
+import { useSuggestions } from '../panels/Auto';
 import { VoiceButton } from '../ai/Voice';
 import { NOTICE_PROMPT } from '../lib/prompts';
 import { QuickAddButton } from './quickadd';
@@ -293,6 +294,7 @@ function TodayBar({ blocks }: { blocks: BlockDto[] }) {
   const eventsLeft = events.filter((e) => dayKey(e.start_at) === today && new Date(e.end_at ?? e.start_at).getTime() >= now).length;
   const unread = notis.filter((n) => n.status === 'unread').length;
   const waiting = cmds.filter((c) => c.status === 'proposed').length;
+  const { data: sugg = [] } = useSuggestions();
   const flashType = (type: BlockDto['type'], what: string) => {
     const ids = blocks.filter((b) => b.type === type).map((b) => b.id);
     if (ids.length === 0) return toast(`보드에 ${what} 블록이 없습니다. ⋯ → 블록 추가에서 넣을 수 있습니다`, 'error');
@@ -300,6 +302,8 @@ function TodayBar({ blocks }: { blocks: BlockDto[] }) {
   };
   const chips = [
     { n: waiting, label: '승인 대기', tone: 'accent', go: () => open({ kind: 'results', only: 'proposed' }) },
+    // 오늘의 제안(2026-11-29 — 행사 1주 전·되풀이·공문 요약)
+    { n: sugg.length, label: '제안', tone: 'accent', go: () => open({ kind: 'suggestions' }) },
     { n: overdue, label: '마감 지남', tone: 'danger', go: () => flashType('tasks', '할 일') },
     { n: dueToday, label: '오늘 마감', tone: 'plain', go: () => flashType('tasks', '할 일') },
     { n: eventsLeft, label: '오늘 남은 일정', tone: 'plain', go: () => flashType('events', '일정') },
@@ -307,9 +311,17 @@ function TodayBar({ blocks }: { blocks: BlockDto[] }) {
   ].filter((c) => c.n > 0);
   // 날짜는 위쪽 줄에서 이 줄로(2026-11-29 UX 합의 3) — 확인할 것이 없어도 날짜는 보인다
   return (
-    <div className={`flex ${chips.length ? 'h-11' : 'h-8'} shrink-0 items-center gap-1.5 overflow-x-auto border-b border-rule bg-card px-2.5 [scrollbar-width:none]`} aria-label="오늘 확인할 것">
+    <div className={`flex h-11 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-rule bg-card px-2.5 [scrollbar-width:none]`} aria-label="오늘 확인할 것">
       <span className="shrink-0 pr-1 text-xs font-bold text-sub">{dateLabel(new Date())}</span>
       {chips.length === 0 && <span className="shrink-0 text-xs text-sub">· 오늘 확인할 것이 없어요</span>}
+      <button
+        type="button"
+        onClick={() => open({ kind: 'week' })}
+        className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-dashed px-3 text-sm whitespace-nowrap text-sub transition hover:bg-tint hover:text-accent"
+      >
+        <Icon name="calendar" size={14} />
+        이번 주
+      </button>
       {chips.map((c) => (
         <button
           key={c.label}

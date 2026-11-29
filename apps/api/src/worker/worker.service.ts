@@ -1,5 +1,6 @@
+import { SuggestionsService } from '../auto/suggestions.service';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { TRASH_DAYS, DOC_KEEP_DAYS } from '@jarvis/shared';
+import { TRASH_DAYS, DOC_KEEP_DAYS, readAutoPrefs } from '@jarvis/shared';
 import { unlink } from 'node:fs/promises';
 import { formatWhen } from '../ai/commands.service';
 import { config } from '../config';
@@ -31,6 +32,7 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
     private readonly db: Db,
     private readonly notifications: NotificationsService,
     private readonly connectors: ConnectorsService,
+    private readonly suggestions: SuggestionsService,
   ) {}
 
   onModuleInit(): void {
@@ -62,6 +64,9 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
         if (Date.now() - this.lastHourly >= HOURLY_MS) {
           this.lastHourly = Date.now();
           await this.step('cleanup', () => this.cleanup());
+          // 규칙 제안·내일 마감 알림(2026-11-29, AI 비용 0)
+          await this.step('suggestions', () => this.suggestions.runRules());
+          await this.step('due tomorrow', () => this.dueTomorrow());
         }
       } finally {
         await client.query('select pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => undefined);
@@ -115,6 +120,32 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
           n++;
         })
         .catch((e) => this.log.error(`taskReminder ${id}: ${e?.message ?? e}`));
+    }
+    return n;
+  }
+
+  /** 내일 마감(2026-11-29 '마감 전날 알림', AI 비용 0) — 18~30시간 뒤 마감인 열린 할 일을 한 번씩. 같은 마감이면 다시 알리지 않는다. */
+  async dueTomorrow(): Promise<number> {
+    const rows = await this.db.query<{ id: string; user_id: string; title: string; due_at: Date; timezone: string; auto_prefs: unknown }>(
+      `select t.id, t.user_id, t.title, t.due_at, u.timezone, u.auto_prefs from tasks t join users u on u.id = t.user_id
+        where t.deleted_at is null and t.status = 'open' and t.due_at between now() + interval '18 hours' and now() + interval '30 hours' limit 500`,
+    );
+    let n = 0;
+    for (const r of rows) {
+      if (!readAutoPrefs(r.auto_prefs).suggest) continue;
+      const key = `due1:${r.id}:${new Date(r.due_at).toISOString()}`;
+      if (await this.db.one('select 1 as hit from notifications where user_id = $1 and dedupe_key = $2', [r.user_id, key])) continue;
+      await this.notifications
+        .notify(r.user_id, {
+          source: 'tasks',
+          title: `내일 마감: ${r.title}`,
+          body: `마감 ${formatWhen(new Date(r.due_at).toISOString(), r.timezone)}`,
+          priority: 'normal',
+          ref: { task_id: r.id },
+          dedupe_key: key,
+        })
+        .then(() => n++)
+        .catch((e) => this.log.error(`dueTomorrow ${r.id}: ${e?.message ?? e}`));
     }
     return n;
   }

@@ -195,23 +195,57 @@ body.react-draggable-transparent-selection .view-frame {
  * 꾸미기(2026-11-27): 제목 글자색(data-title-color)과 보드 바탕(data-board-bg). 이름은 shared 의 TITLE_COLORS·BOARD_BGS 와 같아야 한다.
  * 블록 바탕은 메모 종이 색([data-memo])을 그대로 쓴다. 글자색은 흰·옅은 바탕 위에서 읽히는 진한 색만 쓴다.
  */
-[data-title-color='blue'] { color: #1d4ed8; }
-[data-title-color='purple'] { color: #6d28d9; }
-[data-title-color='pink'] { color: #be185d; }
-[data-title-color='red'] { color: #b42318; }
-[data-title-color='orange'] { color: #c2410c; }
-[data-title-color='green'] { color: #15803d; }
-[data-title-color='teal'] { color: #0f766e; }
-.title-dot[data-title-color] { background: currentColor; }
-.title-dot[data-title-color='default'] { background: var(--color-ink); }
-[data-board-bg='gray'] { background: var(--color-ground); }
-[data-board-bg='white'] { background: #ffffff; }
-[data-board-bg='cream'] { background: #fbf6ea; }
-[data-board-bg='mint'] { background: #e6f4ee; }
-[data-board-bg='sky'] { background: #e4effb; }
-[data-board-bg='lavender'] { background: #efeafb; }
-[data-board-bg='peach'] { background: #fbece4; }
-[data-board-bg='slate'] { background: #4b5563; }
+[data-title-color='blue'] {
+  color: #1d4ed8;
+}
+[data-title-color='purple'] {
+  color: #6d28d9;
+}
+[data-title-color='pink'] {
+  color: #be185d;
+}
+[data-title-color='red'] {
+  color: #b42318;
+}
+[data-title-color='orange'] {
+  color: #c2410c;
+}
+[data-title-color='green'] {
+  color: #15803d;
+}
+[data-title-color='teal'] {
+  color: #0f766e;
+}
+.title-dot[data-title-color] {
+  background: currentColor;
+}
+.title-dot[data-title-color='default'] {
+  background: var(--color-ink);
+}
+[data-board-bg='gray'] {
+  background: var(--color-ground);
+}
+[data-board-bg='white'] {
+  background: #ffffff;
+}
+[data-board-bg='cream'] {
+  background: #fbf6ea;
+}
+[data-board-bg='mint'] {
+  background: #e6f4ee;
+}
+[data-board-bg='sky'] {
+  background: #e4effb;
+}
+[data-board-bg='lavender'] {
+  background: #efeafb;
+}
+[data-board-bg='peach'] {
+  background: #fbece4;
+}
+[data-board-bg='slate'] {
+  background: #4b5563;
+}
 
 /* 머리띠의 단추는 마우스를 올리거나 글을 쓰는 동안에만 보인다. 켜진 단추(고정됨·색 고르는 중)는 늘 보인다. 터치 화면에서는 늘 보인다. */
 @media (hover: hover) {
@@ -262,6 +296,26 @@ body.react-draggable-transparent-selection .view-frame {
 }
 .voice-dot {
   animation: voice-pulse 1s ease-in-out infinite;
+}
+/* 듣는 중 마이크 둘레가 퍼진다 */
+@keyframes voice-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+.voice-ring {
+  animation: voice-ring 1.2s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-ring,
+  .voice-dot {
+    animation: none;
+  }
 }
 /* 승인 뒤 바뀐 블록 강조(2026-11-28 UX 토론 J) — 몇 초 동안 보라 고리가 두어 번 숨 쉰다 */
 @keyframes flash-ring {

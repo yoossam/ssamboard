@@ -28,9 +28,11 @@ export type Panel =
   | { kind: 'page-edit'; blockId: string }
   | { kind: 'project'; projectId: string }
   | { kind: 'doc'; docId: string }
-  | { kind: 'doc-upload' };
+  | { kind: 'doc-upload' }
+  | { kind: 'suggestions' }
+  | { kind: 'week' };
 
-export type SettingsTab = 'general' | 'menu' | 'memory' | 'security' | 'connect' | 'devices' | 'drive' | 'data';
+export type SettingsTab = 'general' | 'ai' | 'menu' | 'memory' | 'security' | 'connect' | 'devices' | 'drive' | 'data';
 export type AiLayout = 'modal' | 'panel';
 
 export interface Toast {

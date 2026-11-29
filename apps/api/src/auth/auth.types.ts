@@ -18,6 +18,8 @@ export interface UserRow {
   llm_provider: string;
   llm_model: string;
   onboarded_at: string | null;
+  /** AI 자동 처리 설정(2026-11-29) — readAutoPrefs 로 읽는다 */
+  auto_prefs?: unknown;
 }
 
 export interface SessionRow {

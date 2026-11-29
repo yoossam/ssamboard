@@ -19,3 +19,5 @@ export * from './page';
 export * from './project';
 export * from './docs';
 export * from './apiconn';
+export * from './auto';
+export * from './capabilities';

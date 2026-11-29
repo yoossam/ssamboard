@@ -1001,7 +1001,7 @@ export class CommandsService {
     });
   }
 
-  private view(row: { id: string; status: string; plan: StoredStep[]; skipped: string[]; changes?: Change[] }): CommandDto {
+  private view(row: { id: string; status: string; plan: StoredStep[]; skipped: string[]; changes?: Change[]; auto?: boolean }): CommandDto {
     const files = (row.changes ?? []).filter((c): c is Extract<Change, { kind: 'file_made' }> => c?.kind === 'file_made').map((c) => ({ id: c.upload_id, name: c.name }));
     return {
       id: row.id,
@@ -1014,6 +1014,7 @@ export class CommandsService {
         preview: s.preview,
       })),
       skipped: row.skipped ?? [],
+      ...(row.auto ? { auto: true } : {}),
       ...(files.length > 0 && row.status === 'applied' ? { files } : {}),
       ...((row.changes ?? []).some((c) => c?.kind === 'external')
         ? { externals: (row.changes ?? []).filter((c): c is Extract<Change, { kind: 'external' }> => c?.kind === 'external').map((c) => ({ label: c.label, url: c.url, share: c.share })) }
@@ -1069,7 +1070,7 @@ export class CommandsService {
       [userId],
     );
     const rows = await this.db.query<any>(
-      `select id, status, plan, skipped, changes, created_at, applied_at from ai_commands
+      `select id, status, plan, skipped, changes, created_at, applied_at, auto from ai_commands
         where user_id = $1 and status in ('proposed', 'applying', 'applied', 'undone') and created_at > now() - interval '14 days'
         order by coalesce(applied_at, created_at) desc, id desc limit 40`,
       [userId],
@@ -1095,7 +1096,7 @@ export class CommandsService {
         where id = $1 and user_id = $2 and status = 'applying' and applied_at < now() - interval '5 minutes'`,
       [id, userId],
     );
-    const row = await this.db.one<any>('select id, status, plan, skipped, changes, created_at, applied_at from ai_commands where id = $1 and user_id = $2', [id, userId]);
+    const row = await this.db.one<any>('select id, status, plan, skipped, changes, created_at, applied_at, auto from ai_commands where id = $1 and user_id = $2', [id, userId]);
     if (!row) return notFound('명령');
     return this.withExtras(this.view(row), (await this.extras(userId, [row])).get(row.id));
   }

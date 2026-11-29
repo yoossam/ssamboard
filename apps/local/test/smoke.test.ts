@@ -53,7 +53,7 @@ test('서버 코드가 브라우저 틀(PGlite)에서 그대로 돈다', async (
   assert.equal(r.importOk, 201);
   assert.deepEqual(r.tasksAfterImport, ['동의서 걷기']);
   assert.match(r.importBad, /자료 파일이 아닙니다/);
-  assert.deepEqual(r.exportUserKeys, ['llm_model', 'llm_provider', 'monthly_budget', 'name', 'onboarded_at', 'timezone']);
+  assert.deepEqual(r.exportUserKeys, ['auto_prefs', 'llm_model', 'llm_provider', 'monthly_budget', 'name', 'onboarded_at', 'timezone']);
   assert.match(r.importForeign, /없는 항목을 가리킵니다/);
   assert.deepEqual(r.tasksAfterForeign, ['동의서 걷기']);
   assert.match(r.undoBad, /되돌리기 기록이 잘못됐습니다/);

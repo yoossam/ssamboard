@@ -409,7 +409,7 @@ export async function run() {
     new FilesService(db as any),
     new QuizzesService(db as any),
     new ProjectsService(db as any),
-    new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any)),
+    new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any), {} as any),
   );
   const runPlan = async (tool: string, input: Record<string, any>) => {
     const prep = await cmds.prepare(meRow, tool, input);
@@ -724,7 +724,7 @@ export async function run() {
     new QuizzesService(db as any),
     new TuildersService(),
     new ProjectsService(db as any),
-    new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any)),
+    new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any), {} as any),
     { apiConnections: async () => [] } as any,
   );
   let convId: string | undefined;
@@ -804,7 +804,7 @@ export async function run() {
     filesSvc,
     new QuizzesService(db as any),
     new ProjectsService(db as any),
-    new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any)),
+    new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any), {} as any),
   );
   const aiEdit = new AiService(
     db as any,
@@ -821,7 +821,7 @@ export async function run() {
     new QuizzesService(db as any),
     new TuildersService(),
     new ProjectsService(db as any),
-    new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any)),
+    new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any), {} as any),
     { apiConnections: async () => [] } as any,
   );
   await aiEdit.run(

@@ -112,6 +112,7 @@ function ResultCard({ cmd }: { cmd: CommandDto }) {
         </div>
         <Tag tone={failed.length > 0 && cmd.status !== 'undone' ? 'danger' : state.tone} className="shrink-0">
           {failed.length > 0 && cmd.status === 'applied' ? '완료 · 일부 못 함' : state.label}
+          {cmd.auto ? ' · 자동' : ''}
         </Tag>
       </div>
       {cmd.status === 'proposed' ? (

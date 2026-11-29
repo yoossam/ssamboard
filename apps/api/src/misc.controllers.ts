@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { LOCK_MINUTE_OPTIONS, TRASH_DAYS, type CommandDto, type NotificationDto, type SettingsDto, type TrashItem } from '@jarvis/shared';
+import { LOCK_MINUTE_OPTIONS, TRASH_DAYS, type CommandDto, type NotificationDto, type SettingsDto, type TrashItem, readAutoPrefs } from '@jarvis/shared';
 import type { Response } from 'express';
 import { AiService } from './ai/ai.service';
 import { CommandsService } from './ai/commands.service';
@@ -80,6 +80,7 @@ export class SettingsController {
       month_cost: await this.llm.monthCost(u),
       usage: await this.llm.usage(u),
       onboarded: Boolean(u.onboarded_at),
+      auto_prefs: readAutoPrefs(u.auto_prefs),
     };
   }
 
@@ -111,6 +112,10 @@ export class SettingsController {
       const n = Number(body.monthly_budget);
       if (!Number.isFinite(n) || n < 0 || n > 10_000) bad('비용 한도는 0~10,000달러 사이여야 합니다.');
       patch.monthly_budget = Math.round(n * 100) / 100;
+    }
+    // AI 자동 처리 설정(2026-11-29) — 아는 칸만 남긴다
+    if (body?.auto_prefs !== undefined) {
+      await this.db.query('update users set auto_prefs = $2::jsonb where id = $1', [ctx.user.id, JSON.stringify(readAutoPrefs(body.auto_prefs))]);
     }
     // 처음 접속 안내: true 면 마침(다시 뜨지 않음), false 면 다시 보기
     if (body?.onboarded !== undefined) {

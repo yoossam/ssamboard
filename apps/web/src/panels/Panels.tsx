@@ -1,3 +1,4 @@
+import { SuggestionsPanel, WeekPanel } from './Auto';
 import { BoardBgPicker } from '../board/boardStyle';
 import { DocPanel, DocUploadPanel } from '../board/docs';
 import { ProjectPanel } from '../board/projects';
@@ -774,6 +775,10 @@ function PanelView({ panel }: { panel: Panel }) {
       return <DocPanel docId={panel.docId} />;
     case 'doc-upload':
       return <DocUploadPanel />;
+    case 'suggestions':
+      return <SuggestionsPanel />;
+    case 'week':
+      return <WeekPanel />;
     default:
       return null;
   }
