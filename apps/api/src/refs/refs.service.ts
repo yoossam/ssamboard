@@ -24,29 +24,29 @@ import { FilesService } from '../files/files.service';
 import { LlmService } from '../llm/llm.service';
 import { driveGet, drivePut, driveTrash } from './drive-store';
 
-/** 사용자당 자료실 보관 총량(서버판 디스크) */
-const REF_MAX_STORE_BYTES = 2 * 1024 * 1024 * 1024;
+/** 사용자당 자료실 보관 총량(서버판 디스크 — 운영 여유 약 30GB, 교과서 150MB 기준 60권쯤) */
+const REF_MAX_STORE_BYTES = 10 * 1024 * 1024 * 1024;
 const IMAGE_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 /** AI 분류 때 함께 보낼 원본 크기 상한(그림 약 3MB·PDF 약 10MB) */
 const AI_IMAGE_MAX = 3 * 1024 * 1024;
 const AI_PDF_MAX = 10 * 1024 * 1024;
 /** 자료 하나에 저장하는 글(쪽 합계) */
-const MAX_TEXT = 300_000;
+const MAX_TEXT = 600_000;
 /** read_material 한 번에 돌려주는 글 */
 const READ_MAX = 40_000;
 
-/** PDF 쪽마다 글자(앞 300쪽). 스캔본처럼 글자가 없거나 못 읽으면 빈 목록 */
+/** PDF 쪽마다 글자(앞 600쪽). 스캔본처럼 글자가 없거나 못 읽으면 빈 목록 */
 export async function pdfPages(buffer: Uint8Array): Promise<string[]> {
   let task: any = null;
-  // 이상한 PDF 로 오래 붙잡히지 않게(코덱스 검토): 전체 40초, 쪽 하나 2만 자. 넘으면 거기까지만 쓴다
-  const deadline = Date.now() + 40_000;
+  // 이상한 PDF 로 오래 붙잡히지 않게(코덱스 검토): 전체 60초, 쪽 하나 2만 자. 넘으면 거기까지만 쓴다
+  const deadline = Date.now() + 60_000; // 앞단 Cloudflare 가 100초에 끊으므로 그 안에서
   const pages: string[] = [];
   try {
     const pdfjs: any = await import('pdfjs-dist/legacy/build/pdf.mjs' as string);
     task = pdfjs.getDocument({ data: new Uint8Array(buffer), isEvalSupported: false, disableFontFace: true, verbosity: 0, stopAtErrors: false, maxImageSize: 1 });
     const doc: any = await withTimeout(task.promise, deadline);
     let total = 0;
-    for (let i = 1; i <= Math.min(doc.numPages, 300) && total < MAX_TEXT && Date.now() < deadline; i++) {
+    for (let i = 1; i <= Math.min(doc.numPages, 600) && total < MAX_TEXT && Date.now() < deadline; i++) {
       const page: any = await withTimeout(doc.getPage(i), deadline);
       const c: any = await withTimeout(page.getTextContent(), deadline);
       let t = '';
@@ -178,10 +178,20 @@ export class RefsService {
     return f ? Uint8Array.from(Buffer.from(f.data, 'base64')) : null;
   }
 
-  /** 원본(원본 열기·AI 창에 붙이기) */
-  async file(userId: string, id: string): Promise<{ name: string; mime: string; data: string }> {
+  /** 원본 바이트(열기·내려받기) */
+  async raw(userId: string, id: string): Promise<{ name: string; mime: string; data: Buffer }> {
     const r = await this.db.one<any>('select name, mime, upload_id, drive_file_id from refs where id = $1 and user_id = $2 and deleted_at is null', [id, userId]);
     if (!r) notFound('자료');
+    const b = await this.bytes(userId, r);
+    if (!b) bad('원본 파일이 없습니다.');
+    return { name: r!.name, mime: r!.mime, data: Buffer.from(b!) };
+  }
+
+  /** 원본(AI 창에 붙이기 — base64, 작은 파일만) */
+  async file(userId: string, id: string): Promise<{ name: string; mime: string; data: string }> {
+    const r = await this.db.one<any>('select name, mime, size, upload_id, drive_file_id from refs where id = $1 and user_id = $2 and deleted_at is null', [id, userId]);
+    if (!r) notFound('자료');
+    if (!this.drive && (r as any).size > 20 * 1024 * 1024) bad('큰 파일은 AI 창에 통째로 붙일 수 없어요 — AI 에게 그 자료로 시키면 필요한 쪽만 찾아 읽어요.');
     const b = await this.bytes(userId, r);
     if (!b)
       bad(
@@ -205,7 +215,7 @@ export class RefsService {
     // 보관 공간은 글자 뽑기 전에 본다(서버판 디스크)
     if (!this.drive) {
       const used = await this.db.one<{ n: number }>('select coalesce(sum(size), 0)::float8 as n from refs where user_id = $1 and deleted_at is null and drive_file_id is null', [userId]);
-      if ((used?.n ?? 0) + buffer.length > REF_MAX_STORE_BYTES) bad('자료실 보관 공간(2GB)이 찼습니다. 안 쓰는 자료를 지우고 다시 올려 주세요.');
+      if ((used?.n ?? 0) + buffer.length > REF_MAX_STORE_BYTES) bad('자료실 보관 공간(10GB)이 찼습니다. 안 쓰는 자료를 지우고 다시 올려 주세요.');
     }
     // 글자 뽑기: PDF 는 pdf.js 로 쪽마다(큰 교과서도 글로 — 원본을 AI 에 통째로 보내지 않아 싸다), 나머지는 공문함과 같은 길로 뽑아 부분으로 나눈다
     let pages = ext === 'pdf' ? await pdfPages(buffer) : splitParts((await fileText(name, buffer)).text ?? '');

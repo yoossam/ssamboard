@@ -48,10 +48,14 @@ export interface RefDto {
 
 export const REF_ACCEPT = /\.(pdf|png|jpe?g|gif|webp|hwp|hwpx|docx|pptx|xlsx|txt|md)$/i;
 export const REF_MAX_FILES = 10;
-/** 파일 하나 상한(2026-11-29 선생님 "교과서 PDF 는 10MB 넘는 게 많다") — 자료실 전용 통로(파일 하나씩)로 받는다. Cloudflare 터널 한도 100MB 안쪽 */
-export const REF_MAX_BYTES = 95 * 1024 * 1024;
-/** 드라이브판(브라우저 메모리) 상한 */
-export const REF_MAX_BYTES_LOCAL = 30 * 1024 * 1024;
+/**
+ * 파일 하나 상한(2026-11-29 선생님 "교과서 PDF 는 150MB 가 넘는다 — 제한을 없애자"). 앞단 Cloudflare 가 요청 하나를 100MB 까지만 받아서
+ * 서버판은 20MB 조각으로 나눠 올리고 서버가 합친다(REF_CHUNK_BYTES). 1GB 는 안전장치일 뿐.
+ */
+export const REF_MAX_BYTES = 1024 * 1024 * 1024;
+export const REF_CHUNK_BYTES = 20 * 1024 * 1024;
+/** 드라이브판(이 탭 메모리를 거쳐 내 드라이브로) 상한 */
+export const REF_MAX_BYTES_LOCAL = 300 * 1024 * 1024;
 /** 하루 AI 분류 상한 */
 export const REF_CLASSIFY_DAILY_MAX = 40;
 

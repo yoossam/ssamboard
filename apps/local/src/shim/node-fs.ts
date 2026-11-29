@@ -21,6 +21,13 @@ export async function rm(path: string, _opts?: unknown): Promise<void> {
   files.delete(path);
 }
 export const unlink = rm;
+export async function appendFile(path: string, data: Uint8Array): Promise<void> {
+  const old = files.get(path) ?? new Uint8Array(0);
+  const next = new Uint8Array(old.length + data.length);
+  next.set(old, 0);
+  next.set(data, old.length);
+  files.set(path, next);
+}
 export async function stat(path: string): Promise<{ size: number }> {
   const f = files.get(path);
   if (!f) throw enoent(path);
@@ -30,5 +37,5 @@ export function readFileSync(path: string): never {
   throw enoent(path);
 }
 export const existsSync = (path: string): boolean => files.has(path);
-export const promises = { readFile, writeFile, mkdir, rm, unlink, stat };
+export const promises = { readFile, writeFile, mkdir, rm, unlink, stat, appendFile };
 export default { readFileSync, existsSync, promises };

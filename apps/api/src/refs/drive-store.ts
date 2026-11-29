@@ -4,7 +4,7 @@
  * 토큰은 설정 → 연결의 구글 연결(ConnectorsService.driveToken)에서 받는다.
  */
 const API = 'https://www.googleapis.com/drive/v3';
-const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+const RESUMABLE = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id';
 export const DRIVE_FOLDER_NAME = '쌤보드 자료실';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
@@ -37,21 +37,25 @@ async function folderId(token: string): Promise<string> {
   return id!;
 }
 
+/** 올리기 — 이어 올리기(resumable) 방식: 큰 파일(5MB 넘음)도 된다 */
 export async function drivePut(token: string, name: string, mime: string, data: Uint8Array): Promise<string> {
   const parent = await folderId(token);
-  const boundary = `ssb${Math.random().toString(36).slice(2)}`;
-  const meta = JSON.stringify({ name, parents: [parent] });
-  const head = new TextEncoder().encode(
-    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${mime || 'application/octet-stream'}\r\n\r\n`,
+  const start = await ok(
+    await fetch(RESUMABLE, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': mime || 'application/octet-stream',
+        'X-Upload-Content-Length': String(data.length),
+      },
+      body: JSON.stringify({ name, parents: [parent] }),
+    }),
+    '올리기 시작',
   );
-  const tail = new TextEncoder().encode(`\r\n--${boundary}--`);
-  const body = new Uint8Array(head.length + data.length + tail.length);
-  body.set(head, 0);
-  body.set(data, head.length);
-  body.set(tail, head.length + data.length);
-  const r: any = await (
-    await ok(await fetch(UPLOAD, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` }, body }), '올리기')
-  ).json();
+  const at = start.headers.get('Location');
+  if (!at || !at.startsWith('https://www.googleapis.com/')) throw new Error('구글 드라이브 올리기 주소를 받지 못했습니다.');
+  const r: any = await (await ok(await fetch(at, { method: 'PUT', headers: { 'Content-Type': mime || 'application/octet-stream' }, body: new Blob([data as unknown as ArrayBuffer]) }), '올리기')).json();
   return r.id as string;
 }
 

@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { REF_AREA_LABEL, REF_KIND_LABEL, REF_KINDS, REF_MAX_BYTES, REF_MAX_BYTES_LOCAL, SUBJECTS, type RefArea, type RefDto, type RefKind } from '@jarvis/shared';
+import { REF_AREA_LABEL, REF_CHUNK_BYTES, REF_KIND_LABEL, REF_KINDS, REF_MAX_BYTES, REF_MAX_BYTES_LOCAL, SUBJECTS, type RefArea, type RefDto, type RefKind } from '@jarvis/shared';
 import { Icon } from '../components/Icon';
 import { Button, Empty, Sheet, Tag } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
@@ -21,7 +21,30 @@ export const useRefs = () => useQuery({ queryKey: KEY, queryFn: () => api.get<Re
 const reload = () => queryClient.invalidateQueries({ queryKey: KEY });
 const ACCEPT = /\.(pdf|png|jpe?g|gif|webp|hwp|hwpx|docx|pptx|xlsx|txt|md)$/i;
 const MAX = LOCAL_TRACK ? REF_MAX_BYTES_LOCAL : REF_MAX_BYTES;
-const mb = (n: number) => `${Math.round(n / 1024 / 1024)}MB`;
+const mb = (n: number) => (n >= 1024 * 1024 * 1024 ? `${Math.round(n / 1024 / 1024 / 1024)}GB` : `${Math.round(n / 1024 / 1024)}MB`);
+
+/**
+ * 파일 하나 올리기. 서버판의 큰 파일은 20MB 조각으로 나눠 올린다(앞단 Cloudflare 가 요청 하나를 100MB 까지만 받는다 — 교과서 PDF 150MB+).
+ * 드라이브판(브라우저 안)과 작은 파일은 한 번에.
+ */
+async function uploadOne(f: File, progress: (pct: number) => void): Promise<RefDto> {
+  if (LOCAL_TRACK || f.size <= REF_CHUNK_BYTES) {
+    const form = new FormData();
+    form.append('file', f, f.name);
+    return api.post<RefDto>('/refs', form);
+  }
+  const s = await api.post<{ id: string; chunk: number }>('/refs/chunks', { name: f.name, size: f.size });
+  for (let at = 0; at < f.size; at += s.chunk) {
+    const form = new FormData();
+    form.append('offset', String(at));
+    form.append('file', f.slice(at, at + s.chunk), 'part');
+    // 잠깐 끊겨도 한 번 더(같은 자리부터)
+    await api.post(`/refs/chunks/${s.id}`, form).catch(() => api.post(`/refs/chunks/${s.id}`, form));
+    progress(Math.min(99, Math.round(((at + s.chunk) / f.size) * 100)));
+  }
+  progress(100);
+  return api.post<RefDto>(`/refs/chunks/${s.id}/finish`, {});
+}
 
 /** 파일들을 자료실에 올린다(하나씩). 넣을 수 없는 것은 이유를 알린다 */
 export async function uploadRefs(files: File[]): Promise<void> {
@@ -33,10 +56,8 @@ export async function uploadRefs(files: File[]): Promise<void> {
   toast(`자료실에 넣는 중… (${ok.length}개)`);
   let done = 0;
   for (const f of ok.slice(0, 20)) {
-    const form = new FormData();
-    form.append('file', f, f.name);
     try {
-      await api.post<RefDto>('/refs', form);
+      await uploadOne(f, (pct) => pct < 100 && f.size > REF_CHUNK_BYTES && toast(`${f.name} 올리는 중… ${pct}%`));
       done++;
     } catch (e) {
       toast(`${f.name}: ${errorMessage(e)}`, 'error');
@@ -137,6 +158,11 @@ async function useWithAi(r: RefDto, ask: string): Promise<void> {
 }
 
 async function openOriginal(r: RefDto): Promise<void> {
+  // 서버판은 파일 그대로 새 창으로(큰 교과서도 — base64 로 바꾸지 않는다)
+  if (!LOCAL_TRACK) {
+    window.open(`/api/refs/${r.id}/raw`, '_blank', 'noopener');
+    return;
+  }
   try {
     const f = await api.get<{ name: string; mime: string; data: string }>(`/refs/${r.id}/file`);
     const blob = await (await fetch(`data:${f.mime || 'application/octet-stream'};base64,${f.data}`)).blob();
