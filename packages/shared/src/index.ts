@@ -21,3 +21,4 @@ export * from './docs';
 export * from './apiconn';
 export * from './auto';
 export * from './capabilities';
+export * from './lesson';

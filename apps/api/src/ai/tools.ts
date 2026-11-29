@@ -117,6 +117,11 @@ READ_TOOLS.push(
     input_schema: { type: 'object', properties: { id: { type: 'string' } } },
   },
   {
+    name: 'list_lessons',
+    description: '수업자료 목록(제목·방식·과목·학년·단원·차시·학생 링크). id 를 알아야 고치거나 게시할 수 있다.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'list_projects',
     description: '사업 카드 목록 — 이름·요약·항목(근거 포함)·상태·진행 기록 전체. 사업 이야기·보고서 초안을 쓰기 전에 부른다.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
@@ -318,6 +323,111 @@ export const WRITE_TOOLS: LlmTool[] = [
       properties: { id: { type: 'string' }, summary: { type: 'string' }, status: { type: 'string', enum: ['new', 'read', 'doing', 'done'] }, deadline: { type: 'string' } },
       required: ['id'],
     },
+  },
+  {
+    name: 'create_lesson',
+    description:
+      '수업자료를 만든다(수업 보드). 승인 없이 바로 만들어 수업 보드에 띄운다(되돌림). 사용자가 첨부한 자료(교과서·활동지·메모)를 바탕으로, 자료에 없는 설명을 보탰으면 그 구성에 ai_added:true, 출처는 source 에. ' +
+      'mode template(기본): spec 에 목표(goals)와 구성(sections: intro 도입·concept 핵심 개념·material 자료·activity 활동(steps 순서)·discussion 생각 나누기·practice 연습 문제(questions, a=예시 답은 교사만)·quiz(quiz_url)·wrapup 정리·homework 과제)을, 각 구성에 minutes(분)를 준다 — 쌤보드가 디자인해 그린다. ' +
+      'mode free: 사용자가 "움직이는/체험/게임/시뮬레이션/끌어서 맞히기" 같은 활동을 원할 때만. html 에 한 파일짜리 완전한 문서(HTML·CSS·JS)를 쓴다. 규칙: 바깥 주소(http·https)·네트워크(fetch 등)·다른 주소로 이동·form·iframe·저장소(localStorage)·eval 금지(검사에서 거절), 그림은 SVG·CSS·data: 로, 글꼴은 시스템 글꼴, 교실 TV·태블릿에서 크게 보이게, 한국어. ' +
+      '학생 이름·개인정보는 넣지 않는다. 교과서 그림·쪽을 그대로 옮기지 않는다(재구성).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        subject: { type: 'string' },
+        grade: { type: 'string' },
+        unit: { type: 'string' },
+        lesson_no: { type: 'string', description: '차시(예: 3/8)' },
+        mode: { type: 'string', enum: ['template', 'free'], description: 'template(기본, 디자인 틀) · free(직접 쓴 HTML — 움직이는 활동)' },
+        spec: {
+          type: 'object',
+          description: 'template 일 때 수업 내용',
+          properties: {
+            title: { type: 'string' },
+            minutes: { type: 'integer' },
+            goals: { type: 'array', items: { type: 'string' } },
+            sections: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  kind: { type: 'string', enum: ['intro', 'concept', 'material', 'activity', 'discussion', 'practice', 'quiz', 'wrapup', 'homework'] },
+                  title: { type: 'string' },
+                  minutes: { type: 'integer' },
+                  body: { type: 'string' },
+                  steps: { type: 'array', items: { type: 'string' } },
+                  questions: { type: 'array', items: { type: 'object', properties: { q: { type: 'string' }, a: { type: 'string' } }, required: ['q'] } },
+                  links: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, url: { type: 'string' } }, required: ['url'] } },
+                  quiz_url: { type: 'string' },
+                  teacher_note: { type: 'string' },
+                  ai_added: { type: 'boolean' },
+                  source: { type: 'string' },
+                },
+                required: ['kind', 'title'],
+              },
+            },
+          },
+          required: ['goals', 'sections'],
+        },
+        html: { type: 'string', description: 'free 일 때 완전한 HTML 문서(HTML·CSS·JS 한 파일)' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'update_lesson',
+    description:
+      '수업자료를 고친다(초안만 — 학생 게시본은 publish_lesson 전에는 그대로). 승인 없이 바로(되돌림). template 면 고친 spec 전체, free 면 고친 html 전체를 준다. 방식을 바꿀 수도 있다(mode). id 는 list_lessons.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        subject: { type: 'string' },
+        grade: { type: 'string' },
+        unit: { type: 'string' },
+        lesson_no: { type: 'string', description: '차시(예: 3/8)' },
+        mode: { type: 'string', enum: ['template', 'free'], description: 'template(기본, 디자인 틀) · free(직접 쓴 HTML — 움직이는 활동)' },
+        spec: {
+          type: 'object',
+          description: 'template 일 때 수업 내용',
+          properties: {
+            title: { type: 'string' },
+            minutes: { type: 'integer' },
+            goals: { type: 'array', items: { type: 'string' } },
+            sections: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  kind: { type: 'string', enum: ['intro', 'concept', 'material', 'activity', 'discussion', 'practice', 'quiz', 'wrapup', 'homework'] },
+                  title: { type: 'string' },
+                  minutes: { type: 'integer' },
+                  body: { type: 'string' },
+                  steps: { type: 'array', items: { type: 'string' } },
+                  questions: { type: 'array', items: { type: 'object', properties: { q: { type: 'string' }, a: { type: 'string' } }, required: ['q'] } },
+                  links: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, url: { type: 'string' } }, required: ['url'] } },
+                  quiz_url: { type: 'string' },
+                  teacher_note: { type: 'string' },
+                  ai_added: { type: 'boolean' },
+                  source: { type: 'string' },
+                },
+                required: ['kind', 'title'],
+              },
+            },
+          },
+          required: ['goals', 'sections'],
+        },
+        html: { type: 'string', description: 'free 일 때 완전한 HTML 문서(HTML·CSS·JS 한 파일)' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'publish_lesson',
+    description: '수업자료 지금 초안을 학생 링크(QR)로 게시하는 단계를 계획에 담는다(승인 필요, 서버판). days: 링크 유지 날 수(기본 30). 사용자가 학생에게 보여 주겠다고 할 때만.',
+    input_schema: { type: 'object', properties: { id: { type: 'string' }, days: { type: 'integer' } }, required: ['id'] },
   },
   {
     name: 'create_project',
@@ -640,6 +750,10 @@ export const TOOL_LABEL: Record<string, string> = {
   create_sheet: '수합 시트 만들기',
   create_page: '안내 페이지 만들기',
   list_projects: '사업 확인',
+  list_lessons: '수업자료 확인',
+  create_lesson: '수업자료 만들기',
+  update_lesson: '수업자료 고치기',
+  publish_lesson: '수업자료 학생 링크',
   list_docs: '공문 확인',
   list_api: 'API 연결 확인',
   call_api: 'API 부르기',

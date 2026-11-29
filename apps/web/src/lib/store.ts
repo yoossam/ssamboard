@@ -30,7 +30,9 @@ export type Panel =
   | { kind: 'doc'; docId: string }
   | { kind: 'doc-upload' }
   | { kind: 'suggestions' }
-  | { kind: 'week' };
+  | { kind: 'week' }
+  | { kind: 'lesson'; lessonId: string }
+  | { kind: 'lessons' };
 
 export type SettingsTab = 'general' | 'ai' | 'menu' | 'memory' | 'security' | 'connect' | 'devices' | 'drive' | 'data';
 export type AiLayout = 'modal' | 'panel';

@@ -68,6 +68,7 @@ export const BLOCK_ICON: Record<BlockType, string> = {
   page: 'send',
   projects: 'archive',
   docs: 'clip',
+  lesson: 'image',
 };
 
 export function Icon({ name, size = 20, className }: { name: string; size?: number; className?: string }) {

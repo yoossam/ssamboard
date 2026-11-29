@@ -30,6 +30,7 @@ import { LinksBody } from './links';
 import { PageBody } from './page';
 import { ProjectsBody } from './projects';
 import { DocsBody } from './docs';
+import { LessonBody } from './lesson';
 import { ViewBody } from './view';
 
 // 블록 7종의 내용(BRD-5, AI 화면은 view.tsx). 블록 안에는 스크롤을 만들지 않는다:
@@ -630,6 +631,8 @@ export function BlockBody({ block, full }: { block: BlockDto; full?: boolean }) 
       return <ProjectsBody block={block} />;
     case 'docs':
       return <DocsBody block={block} />;
+    case 'lesson':
+      return <LessonBody block={block} />;
     default:
       return <Empty>알 수 없는 블록입니다</Empty>;
   }

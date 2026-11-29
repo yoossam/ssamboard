@@ -32,6 +32,8 @@ import { DocsController } from './docs/docs.controller';
 import { DocsService } from './docs/docs.service';
 import { SuggestionsController } from './auto/suggestions.controller';
 import { SuggestionsService } from './auto/suggestions.service';
+import { LessonsController, PublicLessonController } from './lessons/lessons.controller';
+import { LessonsService } from './lessons/lessons.service';
 import { TuildersController } from './tuilders/tuilders.controller';
 import { TuildersService } from './tuilders/tuilders.service';
 import { SharesService } from './shares/shares.service';
@@ -68,6 +70,8 @@ import { WorkerService } from './worker/worker.service';
     ProjectsController,
     DocsController,
     SuggestionsController,
+    LessonsController,
+    PublicLessonController,
   ],
   providers: [
     Db,
@@ -91,6 +95,7 @@ import { WorkerService } from './worker/worker.service';
     ProjectsService,
     DocsService,
     SuggestionsService,
+    LessonsService,
     TuildersService,
     WorkerService,
     { provide: APP_GUARD, useClass: SessionGuard },

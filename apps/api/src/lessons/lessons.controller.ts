@@ -1,0 +1,131 @@
+import { Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/common';
+import { FREE_WRAPPER_CSP, freeWrapperHtml, LESSON_FREE_CSP, renderLessonHtml, wrapFreeHtml, type LessonDto, type LessonSpec } from '@jarvis/shared';
+import type { Response } from 'express';
+import { Auth, Public, type AuthCtx } from '../auth/auth.types';
+import { notFound, uuid } from '../common/http';
+import { config } from '../config';
+import { LessonsService } from './lessons.service';
+
+/** 자유 HTML 안쪽 문서 — CSP sandbox(다른 출처)·네트워크·폼·바깥 그림 막기. 겉 문서(같은 출처)에서만 띄운다 */
+function sendFreeRaw(res: Response, html: string): void {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Content-Security-Policy', `sandbox allow-scripts; ${LESSON_FREE_CSP}; frame-ancestors 'self'`);
+  res.type('html').send(wrapFreeHtml(html));
+}
+
+/**
+ * 수업자료를 HTML 로 내보낸다. 틀 방식은 스크립트 없는 문서, 자유 HTML 은 CSP sandbox(다른 출처)+네트워크·폼·바깥 그림 막기.
+ * 어느 쪽도 마이크·카메라·위치를 쓰지 못하고, 검색에 걸리지 않는다.
+ */
+export function sendLesson(
+  res: Response,
+  doc: { mode: 'template' | 'free'; spec?: LessonSpec | null; html?: string | null; title?: string },
+  view: 'teacher' | 'student',
+  ancestors: string,
+  rawUrl?: string,
+): void {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('X-Frame-Options', ancestors === "'none'" ? 'DENY' : 'SAMEORIGIN');
+  if (doc.mode === 'free') {
+    // 겉 문서(스크립트 없음) — 안쪽 틀이 바깥 주소로 가지 못하게 frame-src 'self'
+    res.setHeader('Content-Security-Policy', `${FREE_WRAPPER_CSP}; frame-ancestors ${ancestors}`);
+    res.type('html').send(freeWrapperHtml(doc.title ?? '수업자료', rawUrl ?? ''));
+    return;
+  }
+  res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors ${ancestors}`);
+  res.type('html').send(renderLessonHtml(doc.spec as LessonSpec, view, config.publicUrl));
+}
+
+@Controller('lessons')
+export class LessonsController {
+  constructor(private readonly lessons: LessonsService) {}
+
+  @Get()
+  list(@Auth() ctx: AuthCtx): Promise<LessonDto[]> {
+    return this.lessons.list(ctx.user.id);
+  }
+
+  @Get(':id')
+  async get(@Auth() ctx: AuthCtx, @Param('id') id: string) {
+    return (await this.lessons.get(ctx.user.id, uuid(id))) ?? notFound('수업자료');
+  }
+
+  /** 앱 안 미리 보기·교실 화면 틀(초안). view=student 면 정답·메모를 뺀다 */
+  @Get(':id/frame')
+  async frame(@Auth() ctx: AuthCtx, @Param('id') id: string, @Query('view') view: string, @Res() res: Response): Promise<void> {
+    const l = await this.lessons.get(ctx.user.id, uuid(id));
+    if (!l) notFound('수업자료');
+    sendLesson(res, l!, view === 'student' ? 'student' : 'teacher', "'self'", `/api/lessons/${l!.id}/raw`);
+  }
+
+  /** 자유 HTML 안쪽 문서(겉 문서 /frame 안에서만) */
+  @Get(':id/raw')
+  async raw(@Auth() ctx: AuthCtx, @Param('id') id: string, @Res() res: Response): Promise<void> {
+    const l = await this.lessons.get(ctx.user.id, uuid(id));
+    if (!l || l.mode !== 'free') notFound('수업자료');
+    sendFreeRaw(res, l!.html ?? '');
+  }
+
+  @Post(':id/publish')
+  publish(@Auth() ctx: AuthCtx, @Param('id') id: string, @Body() body: any) {
+    return this.lessons.publish(ctx.user.id, uuid(id), Number(body?.days) || 30);
+  }
+
+  @Post(':id/unpublish')
+  async unpublish(@Auth() ctx: AuthCtx, @Param('id') id: string): Promise<{ ok: true }> {
+    await this.lessons.unpublish(ctx.user.id, uuid(id));
+    return { ok: true };
+  }
+
+  @Post(':id/duplicate')
+  duplicate(@Auth() ctx: AuthCtx, @Param('id') id: string) {
+    return this.lessons.duplicate(ctx.user.id, uuid(id));
+  }
+
+  @Delete(':id')
+  async remove(@Auth() ctx: AuthCtx, @Param('id') id: string): Promise<{ ok: true }> {
+    await this.lessons.remove(ctx.user.id, uuid(id));
+    return { ok: true };
+  }
+}
+
+/** 학생이 여는 수업자료(로그인 없음): GET /l/<열쇠> — 게시본만, 만료·철회면 410. /api 밖(main.ts 접두사 예외). 서버판만 */
+@Controller('l')
+export class PublicLessonController {
+  constructor(private readonly lessons: LessonsService) {}
+
+  @Public()
+  @Get(':token')
+  async page(@Param('token') token: string, @Res() res: Response): Promise<void> {
+    const doc = await this.lessons.byToken(token);
+    if (!doc) {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+      res
+        .status(410)
+        .type('html')
+        .send(
+          '<!doctype html><meta charset="utf-8"><title>쌤보드</title><p style="font:18px system-ui;padding:40px;text-align:center">수업자료 링크가 끝났거나 없는 주소입니다. 선생님께 새 링크를 받으세요.</p>',
+        );
+      return;
+    }
+    sendLesson(res, doc, 'student', "'none'", `/l/${token}/raw`);
+  }
+
+  @Public()
+  @Get(':token/raw')
+  async raw(@Param('token') token: string, @Res() res: Response): Promise<void> {
+    const doc = await this.lessons.byToken(token);
+    if (!doc || doc.mode !== 'free') {
+      res.status(410).type('text').send('');
+      return;
+    }
+    sendFreeRaw(res, doc.html ?? '');
+  }
+}

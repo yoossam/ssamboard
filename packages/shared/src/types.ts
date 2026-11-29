@@ -25,9 +25,9 @@ export interface TableSchema {
 
 /** menu(2026-11-28): 내 메뉴를 이름 단추로 모은 블록 — 보드에 하나 있으면 위쪽 바로가기 줄은 숨긴다. */
 /** page(2026-11-29): 바깥 안내 페이지 — 초안(config.page)과 게시본(config.published)을 따로 둔다. 공유 링크는 게시본만 보인다. */
-export type BlockType = 'tasks' | 'events' | 'table' | 'memo' | 'ai_result' | 'notifications' | 'view' | 'menu' | 'quiz' | 'links' | 'page' | 'projects' | 'docs';
+export type BlockType = 'tasks' | 'events' | 'table' | 'memo' | 'ai_result' | 'notifications' | 'view' | 'menu' | 'quiz' | 'links' | 'page' | 'projects' | 'docs' | 'lesson';
 /** quiz(2026-11-28): 즉석 퀴즈 하나(QR·응답 수·문항별 막대). config.quiz_id. AI 의 create_quiz 가 만들고, 사람이 '블록 추가'로 놓지는 않는다. */
-export const BLOCK_TYPES: BlockType[] = ['tasks', 'events', 'table', 'memo', 'ai_result', 'notifications', 'view', 'menu', 'quiz', 'links', 'page', 'projects', 'docs'];
+export const BLOCK_TYPES: BlockType[] = ['tasks', 'events', 'table', 'memo', 'ai_result', 'notifications', 'view', 'menu', 'quiz', 'links', 'page', 'projects', 'docs', 'lesson'];
 export const BLOCK_LABEL: Record<BlockType, string> = {
   tasks: '할 일',
   events: '오늘 일정',
@@ -42,6 +42,7 @@ export const BLOCK_LABEL: Record<BlockType, string> = {
   page: '안내 페이지',
   projects: '사업 카드',
   docs: '공문함',
+  lesson: '수업자료',
 };
 
 export interface GridPos {
@@ -65,6 +66,7 @@ export const DEFAULT_BLOCK_SIZE: Record<BlockType, { w: number; h: number }> = {
   page: { w: 8, h: 9 },
   projects: { w: 10, h: 8 },
   docs: { w: 12, h: 8 },
+  lesson: { w: 12, h: 10 },
 };
 /** 줄일 수 있는 가장 작은 크기. 메모는 붙임쪽지처럼 작게도 쓴다. */
 export const MIN_BLOCK_SIZE: Record<BlockType, { w: number; h: number }> = {
@@ -81,6 +83,7 @@ export const MIN_BLOCK_SIZE: Record<BlockType, { w: number; h: number }> = {
   page: { w: 4, h: 4 },
   projects: { w: 4, h: 4 },
   docs: { w: 4, h: 4 },
+  lesson: { w: 5, h: 5 },
 };
 
 /** 메모(붙임쪽지) 색 이름. 실제 색 값은 화면의 styles.css 에 있다. 블록 config.color 에 담는다. */

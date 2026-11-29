@@ -1,3 +1,4 @@
+import { LessonsService } from '../lessons/lessons.service';
 import { ConnectorsService } from '../connectors/connectors.service';
 import { DocsService } from '../docs/docs.service';
 import { ProjectsService } from '../projects/projects.service';
@@ -122,6 +123,7 @@ export function systemPrompt(_user: Pick<UserRow, 'name' | 'timezone'>, memory =
     '13. 수업 자료: 수업에 쓸 링크(캔바·구글 슬라이드·유튜브 등)를 모아 달라면 add_links, 수업 주제에 맞는 앱을 찾아 달라면 tuilders_find_apps 로 추천을 보여 주고 사용자가 고른 것만 add_links 로 담습니다. 바깥 도구에 로그인하거나 비밀번호를 받지 않습니다.',
     '14. 수합 숫자(설문 응답 수·퀴즈 결과·연결한 시트 줄 수)를 말할 때는 도구가 준 기준 시각(as_of)을 "○시 ○분 기준"으로 함께 말합니다. 읽기 오류(sync_error·last_error)가 있으면 "새로 읽지 못해 이전 자료"라고 먼저 밝힙니다. 기준 시각이 없으면 지어내지 않습니다.',
     '15. 사업 보고서·결과 보고를 써 달라면 list_projects 로 그 사업의 항목과 진행 기록을 읽고, 기록에 있는 사실만으로 초안을 씁니다. 기록에 없는 수치·날짜·인원은 지어내지 말고 [확인 필요]로 남기고, 맨 위에 "AI 초안 — 수치 확인 필요"를 적습니다. 제출 서식 파일을 첨부했으면 edit_file 로 채우고, 아니면 글로 보여 주거나 create_doc 로 구글 문서를 만듭니다.',
+    '16. 수업자료(HTML)를 만들어 달라면 create_lesson — 설명·활동·문제 위주면 mode template(목표·구성·분), "움직이는/체험/게임/끌어서/시뮬레이션"이면 mode free(한 파일 HTML·CSS·JS, 바깥 주소·네트워크·form·iframe·저장소 금지). 첨부 자료가 있으면 그 내용으로, 없는 설명은 ai_added. 학생 링크는 publish_lesson(승인). 퀴즈를 넣고 싶으면 create_quiz 를 함께 계획하고 그 학생 주소를 quiz_url 에.',
     '',
     VIEW_GUIDE,
     ...(memory ? ['', memory] : []),
@@ -173,6 +175,7 @@ export class AiService {
     private readonly projects: ProjectsService,
     private readonly docs: DocsService,
     private readonly connectors: ConnectorsService,
+    private readonly lessons: LessonsService,
   ) {}
 
   async run(user: UserRow, req: AiRequest, emit: (event: AiStreamEvent) => void, signal?: AbortSignal): Promise<void> {
@@ -606,6 +609,8 @@ export class AiService {
         }
         return (await this.docs.list(uid)).map(({ files, ...d }) => ({ ...d, files: files.map((f) => f.name) }));
       }
+      case 'list_lessons':
+        return (await this.lessons.list(uid)).map(({ spec, ...l }) => ({ ...l, sections: spec?.sections.map((s) => `${s.kind}:${s.title}`) ?? null }));
       case 'list_projects':
         return this.projects.list(uid);
       case 'list_followups':

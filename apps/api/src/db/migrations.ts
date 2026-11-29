@@ -573,4 +573,31 @@ create unique index suggestions_source on suggestions(user_id, source_key);
 create index suggestions_new on suggestions(user_id, status, created_at);
 `,
   },
+  {
+    // 수업자료(2026-11-29 선생님 — 틀 방식·자유 HTML 둘 다): 초안과 게시본(학생 링크 /l/<열쇠>) 분리, 만료·철회.
+    name: '020_lessons',
+    sql: /* sql */ `
+create table lessons (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  title text not null,
+  mode text not null check (mode in ('template', 'free')),
+  spec jsonb,
+  html text,
+  subject text not null default '',
+  grade text not null default '',
+  unit text not null default '',
+  lesson_no text not null default '',
+  published jsonb,
+  publish_token text,
+  publish_expires timestamptz,
+  command_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+create unique index lessons_token on lessons(publish_token) where publish_token is not null;
+create index lessons_user on lessons(user_id, updated_at) where deleted_at is null;
+`,
+  },
 ];

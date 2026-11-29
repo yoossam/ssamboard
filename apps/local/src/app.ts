@@ -27,6 +27,8 @@ import { DocsController } from '../../api/src/docs/docs.controller';
 import { DocsService } from '../../api/src/docs/docs.service';
 import { SuggestionsController } from '../../api/src/auto/suggestions.controller';
 import { SuggestionsService } from '../../api/src/auto/suggestions.service';
+import { LessonsController } from '../../api/src/lessons/lessons.controller';
+import { LessonsService } from '../../api/src/lessons/lessons.service';
 import { QuizzesService } from '../../api/src/quizzes/quizzes.service';
 import { TuildersController } from '../../api/src/tuilders/tuilders.controller';
 import { TuildersService } from '../../api/src/tuilders/tuilders.service';
@@ -96,9 +98,10 @@ export async function createLocalApp(db: LocalDb, who: LocalIdentity, opts: Loca
   const quizzes = new QuizzesService(anyDb, connectors);
   const projects = new ProjectsService(anyDb);
   const docs = new DocsService(anyDb, files, notifications, llm);
-  const commands = new CommandsService(anyDb, boards, items, tables, notifications, connectors, menus, shares, memory, files, quizzes, projects, docs);
+  const lessons = new LessonsService(anyDb);
+  const commands = new CommandsService(anyDb, boards, items, tables, notifications, connectors, menus, shares, memory, files, quizzes, projects, docs, lessons);
   const suggestions = new SuggestionsService(anyDb, commands);
-  const ai = new AiService(anyDb, llm, commands, boards, items, tables, notifications, menus, shares, memory, files, quizzes, new TuildersService(), projects, docs, connectors);
+  const ai = new AiService(anyDb, llm, commands, boards, items, tables, notifications, menus, shares, memory, files, quizzes, new TuildersService(), projects, docs, connectors, lessons);
   const auth = new AuthService();
   // 파일로 표 만들기: 올린 파일은 이 탭의 메모리(shim/node-fs.ts)에 표를 만들 때까지만 둔다.
   const uploads = new UploadsService(anyDb, llm, tables);
@@ -199,6 +202,7 @@ export async function createLocalApp(db: LocalDb, who: LocalIdentity, opts: Loca
       new ProjectsController(projects),
       new DocsController(docs),
       new SuggestionsController(suggestions),
+      new LessonsController(lessons),
       new TuildersController(new TuildersService()),
     ],
     authCtx,

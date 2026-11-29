@@ -35,6 +35,13 @@ export const CAPABILITIES: Capability[] = [
   { id: 'pages', label: '안내 페이지', example: '체험학습 안내 페이지 만들어 줘', tools: ['create_page', 'update_page', 'publish_page'], level: 'external' },
   { id: 'shares', label: '공유 링크', example: '일정 블록 학부모용 링크 만들어 줘', tools: ['list_shares', 'create_share'], level: 'external' },
   { id: 'google', label: '구글 설문·시트·문서·슬라이드', example: '방과후 신청 수합 시트 만들어 줘', tools: ['create_form', 'create_sheet', 'create_doc', 'create_slides'], level: 'external' },
+  {
+    id: 'lessons',
+    label: '수업자료(HTML)',
+    example: '자석의 성질 3학년 수업자료 만들어 줘 / 끌어서 맞히는 활동으로 만들어 줘',
+    tools: ['list_lessons', 'create_lesson', 'update_lesson', 'publish_lesson'],
+    level: 'auto',
+  },
   { id: 'quiz', label: '수업 퀴즈', example: '분수 퀴즈 5문제 내 줘', tools: ['create_quiz', 'quiz_results'], level: 'external' },
   { id: 'links', label: '수업 자료·틸더스', example: '자석 수업 앱 추천해 줘', tools: ['add_links', 'tuilders_find_apps'], level: 'approve' },
   { id: 'api', label: '바깥 API 연결', example: '급식 API 로 이번 주 식단 보여 줘', tools: ['list_api', 'call_api', 'create_api_connection'], level: 'external', server: true },

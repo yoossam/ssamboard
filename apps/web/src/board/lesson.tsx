@@ -1,0 +1,362 @@
+/*
+ * 수업자료(2026-11-29 — 틀 방식·자유 HTML 둘 다). 블록은 미리 보기, 큰 창은 교사용·학생용·교실 진행·학생 링크·인쇄, 보관함은 단원·차시별.
+ * 화면은 서버가 내보내는 격리 문서(/api/lessons/:id/frame)를 틀로 띄운다 — 자유 HTML 은 다른 출처·네트워크 막힘(lessons.controller.ts).
+ * 드라이브판은 서버가 없어 틀 방식만 화면 안에서 그리고(스크립트 없음), 자유 HTML 은 서버판에서 돌린다.
+ */
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { LESSON_SECTION_LABEL, qrMatrix, qrSvgPath, renderLessonHtml, type BlockDto, type LessonDto, type LessonSpec } from '@jarvis/shared';
+import { Icon } from '../components/Icon';
+import { Button, Empty, Notice, Sheet, Tag } from '../components/ui';
+import { api, errorMessage } from '../lib/api';
+import { LOCAL_TRACK } from '../lib/edition';
+import { queryClient } from '../lib/data';
+import { useApp } from '../lib/store';
+
+const KEY = ['lessons'] as const;
+export const useLessons = () => useQuery({ queryKey: KEY, queryFn: () => api.get<LessonDto[]>('/lessons') });
+const reload = () => queryClient.invalidateQueries({ queryKey: KEY });
+
+/** 수업자료 화면 틀 — 서버판은 격리 문서 주소, 드라이브판은 틀 방식만 그 자리에서 그린다 */
+function LessonFrame({ lesson, view, className }: { lesson: LessonDto; view: 'teacher' | 'student'; className?: string }) {
+  const free = lesson.mode === 'free';
+  if (LOCAL_TRACK) {
+    if (free || !lesson.spec) return <Notice tone="info">움직이는 수업자료(자유 HTML)는 서버판에서 돌아갑니다.</Notice>;
+    return <iframe title={lesson.title} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={renderLessonHtml(lesson.spec, view)} className={className} />;
+  }
+  return (
+    <iframe
+      key={`${lesson.id}:${view}:${lesson.updated_at}`}
+      title={lesson.title}
+      src={`/api/lessons/${lesson.id}/frame?view=${view}&v=${encodeURIComponent(lesson.updated_at)}`}
+      // 자유 HTML 은 겉 문서(스크립트 없음, CSP frame-src 'self' 로 안쪽이 바깥 주소로 못 감) 안의 sandbox 틀에서 돈다.
+      // 겉 문서가 안쪽 틀에 스크립트를 허락하려면 겉 틀에는 sandbox 를 걸지 않는다(겉 문서는 CSP 로 스크립트 금지)
+      sandbox={free ? undefined : 'allow-popups allow-popups-to-escape-sandbox allow-same-origin'}
+      referrerPolicy="no-referrer"
+      className={className}
+    />
+  );
+}
+
+export function LessonBody({ block }: { block: BlockDto }) {
+  const open = useApp((s) => s.open);
+  const id = typeof block.config.lesson_id === 'string' ? block.config.lesson_id : '';
+  const { data, isLoading } = useLessons();
+  const lesson = data?.find((l) => l.id === id);
+  if (isLoading) return <Empty>불러오는 중</Empty>;
+  if (!lesson) return <Empty>수업자료가 없어졌어요(보관함에서 확인)</Empty>;
+  return (
+    <div className="flex h-full flex-col" data-lesson-block>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-rule px-3 py-1.5 text-xs">
+        <Tag tone="accent">{lesson.mode === 'free' ? '움직이는 활동' : '수업자료'}</Tag>
+        {lesson.publish_url && <Tag>{lesson.changed ? '학생 링크(고친 내용 아직 안 보임)' : '학생 링크 열림'}</Tag>}
+        <span className="flex-1" />
+        <Button icon="expand" tone="primary" onClick={() => open({ kind: 'lesson', lessonId: lesson.id })}>
+          크게 · 수업하기
+        </Button>
+      </div>
+      <LessonFrame lesson={lesson} view="teacher" className="min-h-0 w-full flex-1 border-0 bg-white" />
+    </div>
+  );
+}
+
+/** 교실 진행(틀 방식): 한 화면에 구성 하나, 큰 글자, 타이머 */
+function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
+  const [i, setI] = useState(-1); // -1 = 표지(목표)
+  const s = i >= 0 ? spec.sections[i] : null;
+  const [left, setLeft] = useState<number | null>(null);
+  useEffect(() => setLeft(s?.minutes ? s.minutes * 60 : null), [i]);
+  useEffect(() => {
+    if (left === null || left <= 0) return;
+    const t = setTimeout(() => setLeft((x) => (x === null ? null : x - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [left]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') setI((x) => Math.min(spec.sections.length - 1, x + 1));
+      if (e.key === 'ArrowLeft') setI((x) => Math.max(-1, x - 1));
+      if (e.key === 'Escape') onExit();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [spec.sections.length, onExit]);
+  const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+  return (
+    <div className="fixed inset-0 z-[80] flex flex-col bg-[#f4f2ea] text-[#2d3320]" data-stepper>
+      <div className="flex items-center gap-3 px-6 py-3">
+        <span className="text-lg font-bold">{spec.title}</span>
+        <span className="flex-1" />
+        {left !== null && (
+          <button
+            type="button"
+            onClick={() => setLeft(s?.minutes ? s.minutes * 60 : null)}
+            className={`rounded-full px-4 py-1 text-2xl font-bold tabular-nums ${left <= 0 ? 'bg-danger text-white' : 'bg-white'}`}
+            title="눌러서 다시"
+          >
+            ⏱ {left <= 0 ? '끝!' : mmss(left)}
+          </button>
+        )}
+        <Button icon="close" onClick={onExit}>
+          나가기
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-[6vw] py-[3vh]">
+        {s === null ? (
+          <div>
+            <p className="text-[2.2vw] text-sub">{[spec.subject, spec.grade, spec.unit].filter(Boolean).join(' · ')}</p>
+            <h1 className="mt-2 text-[4.5vw] leading-tight font-bold">{spec.title}</h1>
+            {spec.goals.length > 0 && (
+              <div className="mt-[4vh] rounded-3xl border-4 border-[#e9d98a] bg-[#fffbea] p-[2vw]">
+                <p className="text-[2.2vw] font-bold">🎯 오늘의 목표</p>
+                <ul className="mt-2 list-disc pl-[3vw] text-[2.6vw]">
+                  {spec.goals.map((g) => (
+                    <li key={g}>{g}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div>
+            <p className="text-[1.8vw] font-bold text-sub">
+              {LESSON_SECTION_LABEL[s.kind]} · {i + 1}/{spec.sections.length}
+            </p>
+            <h2 className="mt-1 text-[4vw] leading-tight font-bold">{s.title}</h2>
+            {s.body && <p className="mt-[3vh] text-[2.6vw] leading-relaxed whitespace-pre-wrap">{s.body}</p>}
+            {s.steps && (
+              <ol className="mt-[3vh] list-decimal space-y-[1.5vh] pl-[4vw] text-[2.6vw]">
+                {s.steps.map((x, n) => (
+                  <li key={n}>{x}</li>
+                ))}
+              </ol>
+            )}
+            {s.questions && (
+              <ol className="mt-[3vh] list-decimal space-y-[1.5vh] pl-[4vw] text-[2.6vw]">
+                {s.questions.map((q, n) => (
+                  <li key={n}>{q.q}</li>
+                ))}
+              </ol>
+            )}
+            {s.quiz_url && <QuizQr url={s.quiz_url.startsWith('/') ? `${location.origin}${s.quiz_url}` : s.quiz_url} />}
+          </div>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-3 px-6 py-4">
+        <Button icon="prev" disabled={i < 0} onClick={() => setI((x) => Math.max(-1, x - 1))}>
+          이전
+        </Button>
+        <div className="flex gap-1.5" aria-hidden="true">
+          {[-1, ...spec.sections.map((_, n) => n)].map((n) => (
+            <span key={n} className={`h-2 w-6 rounded-full ${n === i ? 'bg-accent' : 'bg-black/15'}`} />
+          ))}
+        </div>
+        <Button icon="next" tone="primary" disabled={i >= spec.sections.length - 1} onClick={() => setI((x) => Math.min(spec.sections.length - 1, x + 1))}>
+          다음
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function QuizQr({ url }: { url: string }) {
+  const grid = qrMatrix(url);
+  if (!grid) return null;
+  const { size, d } = qrSvgPath(grid);
+  return (
+    <div className="mt-[3vh] flex items-center gap-[3vw]">
+      <svg viewBox={`-2 -2 ${size + 4} ${size + 4}`} className="size-[22vh] rounded-xl bg-white" role="img" aria-label="QR 코드">
+        <path d={d} fill="#111" />
+      </svg>
+      <p className="text-[2vw] break-all">{url}</p>
+    </div>
+  );
+}
+
+export function LessonPanel({ lessonId }: { lessonId: string }) {
+  const close = useApp((s) => s.close);
+  const toast = useApp((s) => s.toast);
+  const openAi = useApp((s) => s.openAi);
+  const { data } = useLessons();
+  const lesson = data?.find((l) => l.id === lessonId);
+  const [view, setView] = useState<'teacher' | 'student'>('teacher');
+  const [stepping, setStepping] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!lesson)
+    return (
+      <Sheet title="수업자료" icon="image" onClose={close}>
+        <Empty>수업자료가 없어요</Empty>
+      </Sheet>
+    );
+  const run = async (fn: () => Promise<unknown>, msg: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      await reload();
+      toast(msg);
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const tv = () => {
+    if (lesson.mode === 'template' && lesson.spec) return setStepping(true);
+    // 움직이는 활동은 틀 문서를 새 창 전체 화면으로
+    window.open(`/api/lessons/${lesson.id}/frame?view=student`, '_blank', 'noopener');
+  };
+  const qr = lesson.publish_url ? qrMatrix(lesson.publish_url) : null;
+  return (
+    <>
+      {stepping && lesson.spec && <Stepper spec={lesson.spec} onExit={() => setStepping(false)} />}
+      <Sheet title={lesson.title} icon="image" onClose={close} width={1100} huge flush>
+        <div className="flex h-full flex-col" data-lesson-panel>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-rule px-3 py-2">
+            <div role="tablist" className="flex rounded-full bg-ground p-0.5 text-sm">
+              {(['teacher', 'student'] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === v}
+                  onClick={() => setView(v)}
+                  className={`rounded-full px-3 py-1 ${view === v ? 'bg-card font-bold shadow-sm' : 'text-sub'}`}
+                >
+                  {v === 'teacher' ? '교사용' : '학생용'}
+                </button>
+              ))}
+            </div>
+            <span className="flex-1" />
+            <Button icon="expand" tone="primary" onClick={tv}>
+              교실 화면으로
+            </Button>
+            {lesson.mode === 'template' && !LOCAL_TRACK && (
+              <Button icon="download" onClick={() => window.open(`/api/lessons/${lesson.id}/frame?view=${view}`, '_blank', 'noopener')}>
+                인쇄용 열기
+              </Button>
+            )}
+            <Button
+              icon="edit"
+              onClick={() => {
+                close();
+                openAi(`수업자료 "${lesson.title}"(id: ${lesson.id}) 고쳐 줘 — `);
+              }}
+            >
+              AI 로 고치기
+            </Button>
+          </div>
+          <div className="flex min-h-0 flex-1">
+            <LessonFrame lesson={lesson} view={view} className="min-h-0 flex-1 border-0 bg-white" />
+            {!LOCAL_TRACK && (
+              <aside className="w-64 shrink-0 space-y-2 overflow-y-auto border-l border-rule p-3 text-sm">
+                <p className="font-bold">학생 링크</p>
+                {lesson.publish_url ? (
+                  <>
+                    {qr && (
+                      <svg viewBox={`-2 -2 ${qrSvgPath(qr).size + 4} ${qrSvgPath(qr).size + 4}`} className="w-full rounded-lg bg-white" role="img" aria-label="학생 링크 QR">
+                        <path d={qrSvgPath(qr).d} fill="#111" />
+                      </svg>
+                    )}
+                    <p className="text-xs break-all text-sub">{lesson.publish_url}</p>
+                    {lesson.publish_expires && <p className="text-xs text-sub">{new Date(lesson.publish_expires).toLocaleDateString('ko-KR')}까지</p>}
+                    {lesson.changed && <Notice tone="info">고친 내용은 [다시 게시]해야 학생에게 보여요.</Notice>}
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        icon="send"
+                        tone={lesson.changed ? 'primary' : undefined}
+                        disabled={busy}
+                        onClick={() => void run(() => api.post(`/lessons/${lesson.id}/publish`, {}), '다시 게시했어요')}
+                      >
+                        다시 게시
+                      </Button>
+                      <Button icon="close" disabled={busy} onClick={() => void run(() => api.post(`/lessons/${lesson.id}/unpublish`, {}), '학생 링크를 껐어요')}>
+                        링크 끄기
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs leading-relaxed text-sub">학생이 QR 로 여는 페이지예요. 정답·교사 메모는 빠지고, 30일 뒤 닫혀요.</p>
+                    <Button icon="send" tone="primary" disabled={busy} onClick={() => void run(() => api.post(`/lessons/${lesson.id}/publish`, {}), '학생 링크를 열었어요')}>
+                      학생 링크 열기
+                    </Button>
+                  </>
+                )}
+              </aside>
+            )}
+          </div>
+        </div>
+      </Sheet>
+    </>
+  );
+}
+
+/** 수업 보관함 — 단원·차시별, 열기·복제·지우기·보드에 놓기 */
+export function LessonsPanel() {
+  const close = useApp((s) => s.close);
+  const replace = useApp((s) => s.replace);
+  const toast = useApp((s) => s.toast);
+  const openAi = useApp((s) => s.openAi);
+  const { data = [], isLoading } = useLessons();
+  const groups = new Map<string, LessonDto[]>();
+  for (const l of data) {
+    const k = [l.subject, l.grade, l.unit].filter(Boolean).join(' · ') || '단원 없음';
+    groups.set(k, [...(groups.get(k) ?? []), l]);
+  }
+  const act = async (fn: () => Promise<unknown>, msg: string) => {
+    try {
+      await fn();
+      await reload();
+      toast(msg);
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  };
+  return (
+    <Sheet title="수업 보관함" icon="archive" onClose={close} width={760} tall>
+      <div className="space-y-4 p-4" data-lessons>
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 text-sm text-sub">AI 로 만든 수업자료가 단원별로 쌓여요. 지난 자료를 복제해 다음 차시로 고쳐 쓰세요.</p>
+          <Button
+            icon="sparkle"
+            tone="primary"
+            onClick={() => {
+              close();
+              openAi('수업자료 만들어 줘 — 과목·학년·주제: ');
+            }}
+          >
+            새로 만들기
+          </Button>
+        </div>
+        {isLoading ? (
+          <Empty>불러오는 중</Empty>
+        ) : data.length === 0 ? (
+          <Empty>아직 수업자료가 없어요. AI 에게 "○학년 ○○ 수업자료 만들어 줘"라고 해 보세요.</Empty>
+        ) : (
+          [...groups].map(([k, list]) => (
+            <section key={k}>
+              <h3 className="mb-1.5 text-sm font-bold text-accent">{k}</h3>
+              <ul className="space-y-1">
+                {list.map((l) => (
+                  <li key={l.id} className="flex items-center gap-2 rounded-lg bg-ground px-2.5 py-1.5 text-sm">
+                    <Icon name={l.mode === 'free' ? 'sparkle' : 'image'} size={14} className="shrink-0 text-accent" />
+                    <button type="button" className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={() => replace({ kind: 'lesson', lessonId: l.id })}>
+                      {l.lesson_no ? `${l.lesson_no}차시 · ` : ''}
+                      {l.title}
+                    </button>
+                    {l.publish_url && <Tag>링크</Tag>}
+                    <button type="button" className="shrink-0 text-xs text-sub hover:text-accent" onClick={() => void act(() => api.post(`/lessons/${l.id}/duplicate`, {}), '복제했어요')}>
+                      복제
+                    </button>
+                    <button type="button" className="shrink-0 text-xs text-sub hover:text-danger" onClick={() => void act(() => api.del(`/lessons/${l.id}`), '지웠어요')}>
+                      지우기
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
+        )}
+      </div>
+    </Sheet>
+  );
+}

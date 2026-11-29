@@ -4,13 +4,14 @@
  *    첨부·공문·바깥 자료를 읽은 차례에는 바로 처리하지 않는다(그 안의 글이 AI 를 움직이지 못하게).
  * 제안함: 규칙(AI 비용 0 — 행사 1주 전·되풀이)과 공문 도착 요약이 만든 제안. 담으면 AI 와 같은 검사(prepare)를 거쳐 반영.
  */
-export const AUTO_GROUPS = ['tasks', 'notes', 'records', 'pages', 'memory'] as const;
+export const AUTO_GROUPS = ['tasks', 'notes', 'records', 'pages', 'lessons', 'memory'] as const;
 export type AutoGroup = (typeof AUTO_GROUPS)[number];
 export const AUTO_GROUP_LABEL: Record<AutoGroup, string> = {
   tasks: '할 일·일정 넣기',
   notes: '꾸미기·메뉴 순서',
   records: '사업 기록·공문 요약',
   pages: '안내 페이지 초안',
+  lessons: '수업자료 만들기·고치기',
   memory: 'AI 기억(지금은 늘 승인)',
 };
 export interface AutoPrefs {
@@ -24,7 +25,7 @@ export interface AutoPrefs {
   disabled: string[];
 }
 export const DEFAULT_AUTO_PREFS: AutoPrefs = {
-  apply: { tasks: true, notes: true, records: true, pages: true, memory: true },
+  apply: { tasks: true, notes: true, records: true, pages: true, lessons: true, memory: true },
   suggest: true,
   doc_summary: false,
   disabled: [],
@@ -67,6 +68,10 @@ export function autoGroupOf(tool: string, input: Record<string, any>): AutoGroup
       return only(input, ['id', 'summary']) ? 'records' : null;
     case 'update_page':
       return 'pages';
+    // 수업자료 초안 만들기·고치기(쌤보드 안, 되돌림) — 학생 게시(publish_lesson)는 승인
+    case 'create_lesson':
+    case 'update_lesson':
+      return 'lessons';
     default:
       // update_task·update_event(완료·마감·옮기기), remember·forget(오래 남는 지시) 등은 승인
       return null;

@@ -1,0 +1,260 @@
+/*
+ * 수업자료(2026-11-29 선생님 "수업자료를 만들라고 하면 AI 가 HTML 수업자료를 만들어 띄워 준다" — 두 방식 모두).
+ *  ① 틀 방식(template): AI 는 내용(LessonSpec)만 짜고, renderLessonHtml 이 정해 둔 디자인으로 그린다. 글자는 모두 escape, 스크립트 없음.
+ *     교사용(정답·메모 보임)과 학생용(정답·메모 뺌)을 같은 내용에서 그린다.
+ *  ② 자유 HTML(free): AI 가 HTML·CSS·JS 를 직접 쓴다(움직이는 활동). 화면은 격리 틀(sandbox, 다른 출처)에서만 돌리고
+ *     LESSON_FREE_CSP 로 네트워크·폼 보내기·바깥 그림을 막는다. 저장 전 checkFreeHtml 이 바깥 주소·네트워크·이동 코드를 거절한다.
+ * 합의: docs/LESSON_PAGE_2026-11-29.md
+ */
+import { qrMatrix, qrSvgPath } from './qr';
+
+export const LESSON_SECTION_KINDS = ['intro', 'concept', 'material', 'activity', 'discussion', 'practice', 'quiz', 'wrapup', 'homework'] as const;
+export type LessonSectionKind = (typeof LESSON_SECTION_KINDS)[number];
+export const LESSON_SECTION_LABEL: Record<LessonSectionKind, string> = {
+  intro: '도입',
+  concept: '핵심 개념',
+  material: '자료',
+  activity: '활동',
+  discussion: '생각 나누기',
+  practice: '연습 문제',
+  quiz: '퀴즈',
+  wrapup: '정리',
+  homework: '과제·다음 차시',
+};
+const SECTION_ICON: Record<LessonSectionKind, string> = { intro: '💡', concept: '📘', material: '🖼️', activity: '🧩', discussion: '💬', practice: '✏️', quiz: '✅', wrapup: '🎯', homework: '📌' };
+
+export interface LessonQuestion {
+  q: string;
+  /** 정답·예시 답(교사용 — 학생 화면에서 뺀다) */
+  a?: string;
+}
+export interface LessonSection {
+  kind: LessonSectionKind;
+  title: string;
+  /** 예상 시간(분) — 진행 모드 타이머 */
+  minutes?: number;
+  /** 본문: 빈 줄로 단락, "- " 로 시작하면 글머리 */
+  body?: string;
+  /** 순서가 있는 단계(활동 순서 등) */
+  steps?: string[];
+  questions?: LessonQuestion[];
+  links?: { title: string; url: string }[];
+  /** 퀴즈 학생 주소(쌤보드 /q/ 등) — QR 로 그린다 */
+  quiz_url?: string;
+  /** 교사용 메모(학생 화면에서 뺀다) */
+  teacher_note?: string;
+  /** 자료에 없는 내용을 AI 가 보탰으면 true — 화면에 'AI 보충' 표시 */
+  ai_added?: boolean;
+  /** 출처(교과서 쪽수·자료 이름 등) */
+  source?: string;
+}
+export interface LessonSpec {
+  title: string;
+  subject?: string;
+  grade?: string;
+  unit?: string;
+  /** 차시(예: "3/8") */
+  lesson_no?: string;
+  minutes?: number;
+  goals: string[];
+  sections: LessonSection[];
+}
+
+export const LESSON_MAX_SECTIONS = 20;
+export const LESSON_FREE_MAX = 200_000;
+const HTTPS_RE = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s"'<>]*)?$/i;
+
+const str = (v: unknown, max: number) =>
+  typeof v === 'string'
+    ? v
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+        .trim()
+        .slice(0, max)
+    : '';
+
+export function checkLessonSpec(input: unknown): { ok: true; spec: LessonSpec } | { ok: false; error: string } {
+  const o = (input && typeof input === 'object' ? input : {}) as Record<string, any>;
+  const title = str(o.title, 120);
+  if (!title) return { ok: false, error: '수업자료 제목(title)이 필요합니다.' };
+  const goals = (Array.isArray(o.goals) ? o.goals : [])
+    .map((g: unknown) => str(g, 300))
+    .filter(Boolean)
+    .slice(0, 6);
+  const raw = Array.isArray(o.sections) ? o.sections : [];
+  if (raw.length === 0) return { ok: false, error: 'sections(수업 내용)가 필요합니다.' };
+  if (raw.length > LESSON_MAX_SECTIONS) return { ok: false, error: `구성은 ${LESSON_MAX_SECTIONS}개까지입니다.` };
+  const sections: LessonSection[] = [];
+  for (const r of raw) {
+    const s = (r && typeof r === 'object' ? r : {}) as Record<string, any>;
+    const kind = (LESSON_SECTION_KINDS as readonly string[]).includes(s.kind) ? (s.kind as LessonSectionKind) : 'activity';
+    const links = (Array.isArray(s.links) ? s.links : []).slice(0, 10).map((l: any) => ({ title: str(l?.title, 120) || str(l?.url, 120), url: str(l?.url, 2000) }));
+    for (const l of links) if (!HTTPS_RE.test(l.url)) return { ok: false, error: `링크는 https 주소만 됩니다: ${l.url.slice(0, 80)}` };
+    const quiz_url = str(s.quiz_url, 2000);
+    if (quiz_url && !HTTPS_RE.test(quiz_url) && !/^\/q\/[A-Za-z0-9_-]{8,64}$/.test(quiz_url)) return { ok: false, error: 'quiz_url 은 https 주소나 /q/<토큰> 이어야 합니다.' };
+    sections.push({
+      kind,
+      title: str(s.title, 120) || LESSON_SECTION_LABEL[kind],
+      ...(Number.isFinite(s.minutes) && s.minutes > 0 ? { minutes: Math.min(120, Math.round(s.minutes)) } : {}),
+      ...(str(s.body, 8000) ? { body: str(s.body, 8000) } : {}),
+      ...(Array.isArray(s.steps) && s.steps.length
+        ? {
+            steps: s.steps
+              .map((x: unknown) => str(x, 500))
+              .filter(Boolean)
+              .slice(0, 15),
+          }
+        : {}),
+      ...(Array.isArray(s.questions) && s.questions.length
+        ? {
+            questions: s.questions
+              .slice(0, 15)
+              .map((q: any) => ({ q: str(q?.q, 500), ...(str(q?.a, 500) ? { a: str(q?.a, 500) } : {}) }))
+              .filter((q: LessonQuestion) => q.q),
+          }
+        : {}),
+      ...(links.length ? { links } : {}),
+      ...(quiz_url ? { quiz_url } : {}),
+      ...(str(s.teacher_note, 2000) ? { teacher_note: str(s.teacher_note, 2000) } : {}),
+      ...(s.ai_added === true ? { ai_added: true } : {}),
+      ...(str(s.source, 200) ? { source: str(s.source, 200) } : {}),
+    });
+  }
+  return {
+    ok: true,
+    spec: {
+      title,
+      ...(str(o.subject, 40) ? { subject: str(o.subject, 40) } : {}),
+      ...(str(o.grade, 20) ? { grade: str(o.grade, 20) } : {}),
+      ...(str(o.unit, 80) ? { unit: str(o.unit, 80) } : {}),
+      ...(str(o.lesson_no, 20) ? { lesson_no: str(o.lesson_no, 20) } : {}),
+      ...(Number.isFinite(o.minutes) && o.minutes > 0 ? { minutes: Math.min(240, Math.round(o.minutes)) } : {}),
+      goals,
+      sections,
+    },
+  };
+}
+
+/** 자유 HTML 검사 — 격리 틀이 막더라도 저장 전에 한 번 더(바깥 주소·네트워크·이동·폼 보내기·다른 틀). 문제면 이유 */
+export function checkFreeHtml(html: unknown): { ok: true; html: string } | { ok: false; error: string } {
+  if (typeof html !== 'string' || !html.trim()) return { ok: false, error: 'html 이 비었습니다.' };
+  if (html.length > LESSON_FREE_MAX) return { ok: false, error: `HTML 은 ${LESSON_FREE_MAX.toLocaleString()}자까지입니다.` };
+  const rules: [RegExp, string][] = [
+    [/\b(?:https?:)?\/\/(?!www\.w3\.org\/)[a-z0-9.-]+\.[a-z]{2,}/i, '바깥 주소(http·https)를 쓸 수 없습니다 — 그림·글꼴·스크립트도 HTML 안에 넣으세요(data: 나 SVG).'],
+    [/\b(fetch|XMLHttpRequest|WebSocket|EventSource|RTCPeerConnection|sendBeacon|importScripts|Worker|SharedWorker|serviceWorker)\b/, '네트워크·일꾼 코드는 쓸 수 없습니다.'],
+    [/\b(window\.open|location\s*[.=]|location\[|document\.domain|top\.|parent\.|opener)\b/, '다른 주소로 이동하거나 바깥 창을 건드리는 코드는 쓸 수 없습니다.'],
+    [/<\s*(iframe|frame|object|embed|base|form|meta\s+http-equiv\s*=\s*["']?refresh)\b/i, 'iframe·object·embed·base·form·자동 이동은 쓸 수 없습니다.'],
+    [/\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/, '저장소·쿠키는 쓸 수 없습니다(수업자료는 그 자리에서만).'],
+    [/\b(eval|Function)\s*\(/, 'eval·Function 은 쓸 수 없습니다.'],
+    [/type\s*=\s*["']?password/i, '암호 입력 칸은 쓸 수 없습니다(수업자료에 로그인 화면은 필요 없음).'],
+  ];
+  for (const [re, why] of rules) if (re.test(html)) return { ok: false, error: why };
+  return { ok: true, html };
+}
+
+/** 자유 HTML 을 띄울 때 함께 거는 보안 정책(틀 안 문서 첫머리 meta, 공개 페이지는 HTTP 머리글 + sandbox) */
+export const LESSON_FREE_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'; webrtc 'block'";
+
+/**
+ * 자유 HTML 을 감싸는 겉 문서(2026-11-29 코덱스 방어 검토): 겉 문서의 frame-src 'self' 가 안쪽 틀이 바깥 주소로 가는 것(자기 틀 이동 포함)을 막는다
+ * — 가짜 로그인 화면이 입력값을 주소에 실어 보내는 길을 끊는다. 겉 문서는 스크립트가 없고, 안쪽은 sandbox(다른 출처).
+ */
+export function freeWrapperHtml(title: string, rawUrl: string): string {
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe src="${esc(rawUrl)}" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${esc(title)}"></iframe></body></html>`;
+}
+export const FREE_WRAPPER_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'";
+
+/** 자유 HTML 에 보안 정책 meta 를 맨 앞에 넣는다(AI 가 쓴 정책이 있어도 둘 다 지켜져 더 좁아질 뿐) */
+export function wrapFreeHtml(html: string): string {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${LESSON_FREE_CSP}"><meta name="referrer" content="no-referrer">`;
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}${meta}`);
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8">${meta}<meta name="viewport" content="width=device-width, initial-scale=1"></head><body>${html}</body></html>`;
+}
+
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/** 본문: 빈 줄로 단락, "- " 글머리 */
+function bodyHtml(body: string): string {
+  return body
+    .split(/\n{2,}/)
+    .map((chunk) => {
+      const lines = chunk
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length && lines.every((l) => /^[-•*]\s+/.test(l))) return `<ul>${lines.map((l) => `<li>${esc(l.replace(/^[-•*]\s+/, ''))}</li>`).join('')}</ul>`;
+      return `<p>${lines.map(esc).join('<br>')}</p>`;
+    })
+    .join('');
+}
+
+function qrSvg(url: string): string {
+  const grid = qrMatrix(url);
+  if (!grid) return '';
+  const { size, d } = qrSvgPath(grid);
+  return `<svg class="qr" viewBox="-2 -2 ${size + 4} ${size + 4}" role="img" aria-label="QR 코드"><rect x="-2" y="-2" width="${size + 4}" height="${size + 4}" fill="#fff"/><path d="${d}" fill="#111"/></svg>`;
+}
+
+const LESSON_CSS = `
+*{box-sizing:border-box}html{font-size:18px}body{margin:0;background:#f4f2ea;color:#2d3320;font-family:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:900px;margin:0 auto;padding:28px 16px 48px}
+.head{background:#3e4a1f;color:#fff;border-radius:24px;padding:26px 26px 22px;margin-bottom:16px}
+.head .meta{opacity:.85;font-size:.9rem;margin:0 0 6px}.head h1{margin:0;font-size:1.8rem;line-height:1.3}
+.goals{background:#fffbea;border:2px solid #e9d98a;border-radius:18px;padding:14px 18px;margin:0 0 16px}.goals b{display:block;margin-bottom:4px}
+.goals ul{margin:0;padding-left:1.2em}
+.sec{background:#fff;border:1px solid #dfe3d0;border-radius:20px;padding:18px 20px;margin:0 0 14px;page-break-inside:avoid}
+.sec h2{display:flex;align-items:center;gap:8px;font-size:1.3rem;margin:0 0 8px}.sec h2 .k{font-size:.8rem;font-weight:600;color:#5a6b2a;background:#eef2df;border-radius:999px;padding:2px 10px}
+.sec h2 .t{margin-left:auto;font-size:.85rem;font-weight:600;color:#5a6b2a}
+.sec p{margin:0 0 10px}.sec ul,.sec ol{margin:0 0 10px;padding-left:1.4em}.sec li{margin:2px 0}
+.steps li{margin:6px 0;padding-left:4px}.qs li{margin:8px 0}.qs .a{display:block;color:#7a5b00;font-size:.92rem;margin-top:2px}
+.links a{color:#3e4a1f;font-weight:600}.quiz{display:flex;gap:16px;align-items:center}.quiz .qr{width:140px;height:140px;flex:none}
+.note{background:#eef4ff;border-left:4px solid #6b8cff;border-radius:8px;padding:8px 12px;font-size:.9rem;margin-top:8px}
+.ai{display:inline-block;font-size:.72rem;font-weight:700;color:#8a5a00;background:#fff3cd;border-radius:6px;padding:1px 6px;margin-left:6px}
+.src{color:#6b7355;font-size:.8rem;margin-top:4px}
+footer{text-align:center;color:#6b7355;font-size:.8rem;margin-top:18px}
+@media print{body{background:#fff}main{padding:0}.head{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+`;
+
+/**
+ * 틀 방식 수업자료 → HTML 한 장(스크립트 없음). view: teacher(정답·메모 보임) / student(뺌).
+ * quizBase 는 /q/ 상대 주소를 QR 로 그릴 때 앞에 붙일 서버 주소.
+ */
+export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', quizBase = ''): string {
+  const meta = [spec.subject, spec.grade, spec.unit, spec.lesson_no && `${spec.lesson_no}차시`, spec.minutes && `${spec.minutes}분`].filter(Boolean).join(' · ');
+  const sec = spec.sections
+    .map((s) => {
+      const parts: string[] = [];
+      if (s.body) parts.push(bodyHtml(s.body));
+      if (s.steps?.length) parts.push(`<ol class="steps">${s.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`);
+      if (s.questions?.length)
+        parts.push(`<ol class="qs">${s.questions.map((q) => `<li>${esc(q.q)}${view === 'teacher' && q.a ? `<span class="a">예시 답: ${esc(q.a)}</span>` : ''}</li>`).join('')}</ol>`);
+      if (s.links?.length) parts.push(`<ul class="links">${s.links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title)}</a></li>`).join('')}</ul>`);
+      if (s.quiz_url) {
+        const full = s.quiz_url.startsWith('/') ? `${quizBase}${s.quiz_url}` : s.quiz_url;
+        parts.push(`<div class="quiz">${qrSvg(full)}<p>휴대폰으로 QR 을 찍거나 주소로 들어와 답해요.<br><b>${esc(full)}</b></p></div>`);
+      }
+      if (view === 'teacher' && s.teacher_note) parts.push(`<div class="note">교사 메모: ${esc(s.teacher_note)}</div>`);
+      if (s.source) parts.push(`<div class="src">출처: ${esc(s.source)}</div>`);
+      return `<section class="sec"><h2><span aria-hidden="true">${SECTION_ICON[s.kind]}</span>${esc(s.title)}<span class="k">${LESSON_SECTION_LABEL[s.kind]}</span>${s.ai_added ? '<span class="ai">AI 보충</span>' : ''}${s.minutes ? `<span class="t">${s.minutes}분</span>` : ''}</h2>${parts.join('')}</section>`;
+    })
+    .join('');
+  const goals = spec.goals.length ? `<div class="goals"><b>🎯 오늘의 목표</b><ul>${spec.goals.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></div>` : '';
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(spec.title)}</title><style>${LESSON_CSS}</style></head><body><main><header class="head">${meta ? `<p class="meta">${esc(meta)}</p>` : ''}<h1>${esc(spec.title)}</h1></header>${goals}${sec}<footer>쌤보드 수업자료${view === 'teacher' ? ' · 교사용(정답·메모 포함)' : ''}</footer></main></body></html>`;
+}
+
+export interface LessonDto {
+  id: string;
+  title: string;
+  mode: 'template' | 'free';
+  spec: LessonSpec | null;
+  subject: string;
+  grade: string;
+  unit: string;
+  lesson_no: string;
+  /** 학생 링크(게시했으면) */
+  publish_url: string | null;
+  publish_expires: string | null;
+  /** 초안이 게시본과 다른가 */
+  changed: boolean;
+  updated_at: string;
+}

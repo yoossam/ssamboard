@@ -14,6 +14,7 @@ import { FilesService } from '../../api/src/files/files.service';
 import { QuizzesService } from '../../api/src/quizzes/quizzes.service';
 import { ProjectsService } from '../../api/src/projects/projects.service';
 import { DocsService } from '../../api/src/docs/docs.service';
+import { LessonsService } from '../../api/src/lessons/lessons.service';
 import { TuildersService } from '../../api/src/tuilders/tuilders.service';
 import { runWithBoard } from '../src/shim/board-context';
 
@@ -410,6 +411,7 @@ export async function run() {
     new QuizzesService(db as any),
     new ProjectsService(db as any),
     new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any), {} as any),
+    new LessonsService(db as any),
   );
   const runPlan = async (tool: string, input: Record<string, any>) => {
     const prep = await cmds.prepare(meRow, tool, input);
@@ -726,6 +728,7 @@ export async function run() {
     new ProjectsService(db as any),
     new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any), {} as any),
     { apiConnections: async () => [] } as any,
+    new LessonsService(db as any),
   );
   let convId: string | undefined;
   for (let n = 1; n <= 11; n++) await aiSvc.run(meRow, { text: `${n}번째 말`, conversation_id: convId }, (e: any) => e.type === 'done' && (convId = e.conversation_id));
@@ -805,6 +808,7 @@ export async function run() {
     new QuizzesService(db as any),
     new ProjectsService(db as any),
     new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any), {} as any),
+    new LessonsService(db as any),
   );
   const aiEdit = new AiService(
     db as any,
@@ -823,6 +827,7 @@ export async function run() {
     new ProjectsService(db as any),
     new DocsService(db as any, new FilesService(db as any), new NotificationsService(db as any), {} as any),
     { apiConnections: async () => [] } as any,
+    new LessonsService(db as any),
   );
   await aiEdit.run(
     meRow,

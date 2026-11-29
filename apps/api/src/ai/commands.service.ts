@@ -1,3 +1,4 @@
+import { LessonsService } from '../lessons/lessons.service';
 import { DocsService } from '../docs/docs.service';
 import { ProjectsService } from '../projects/projects.service';
 import { boardKind } from '../common/board-context';
@@ -94,9 +95,23 @@ export interface StoredStep {
   preview?: TablePreview;
 }
 
-type Entity = 'tasks' | 'events' | 'blocks' | 'data_tables' | 'notifications' | 'menu_items' | 'shares' | 'memories' | 'quizzes' | 'projects' | 'project_logs' | 'official_docs';
+type Entity = 'tasks' | 'events' | 'blocks' | 'data_tables' | 'notifications' | 'menu_items' | 'shares' | 'memories' | 'quizzes' | 'projects' | 'project_logs' | 'official_docs' | 'lessons';
 /** 되돌리기 SQL 에 표 이름으로 들어가는 값 — 기록은 가져오기 파일에서 올 수도 있어 이 목록만 받는다(2026-11-27 코덱스 검토). */
-const ENTITIES: readonly string[] = ['tasks', 'events', 'blocks', 'data_tables', 'notifications', 'menu_items', 'shares', 'memories', 'quizzes', 'projects', 'project_logs', 'official_docs'];
+const ENTITIES: readonly string[] = [
+  'tasks',
+  'events',
+  'blocks',
+  'data_tables',
+  'notifications',
+  'menu_items',
+  'shares',
+  'memories',
+  'quizzes',
+  'projects',
+  'project_logs',
+  'official_docs',
+  'lessons',
+];
 type Change =
   | { kind: 'created'; entity: Entity; id: string; label: string }
   | {
@@ -201,6 +216,7 @@ export class CommandsService {
     private readonly quizzes: QuizzesService,
     private readonly projects: ProjectsService,
     private readonly docs: DocsService,
+    private readonly lessons: LessonsService,
   ) {}
 
   /** 화면 블록이 받을 자료 정의를 확인한다. 표 자료면 그 표가 이 사용자의 것인지와 query까지 본다. */
@@ -496,6 +512,46 @@ export class CommandsService {
             },
           },
         };
+      }
+      case 'create_lesson':
+      case 'update_lesson': {
+        let cur: Awaited<ReturnType<LessonsService['get']>> = null;
+        if (tool === 'update_lesson') {
+          if (!isUuid(input.id)) return fail('id가 잘못됐습니다. list_lessons 로 확인하세요.');
+          cur = await this.lessons.get(uid, input.id);
+          if (!cur) return fail('그런 수업자료가 없습니다. list_lessons 로 확인하세요.');
+        }
+        const title = text(input.title, 120) || cur?.title || text(input.spec?.title, 120);
+        if (!title) return fail('title 이 필요합니다.');
+        const mode = input.mode === 'free' || input.mode === 'template' ? input.mode : (cur?.mode ?? (typeof input.html === 'string' && !input.spec ? 'free' : 'template'));
+        let body: { mode: 'template'; spec: any } | { mode: 'free'; html: string } | null = null;
+        if (input.spec !== undefined || input.html !== undefined || tool === 'create_lesson') {
+          try {
+            body = this.lessons.check({ mode, spec: input.spec ? { title, ...input.spec } : undefined, html: input.html });
+          } catch (e: any) {
+            return fail(String(e?.message ?? e));
+          }
+        }
+        if (tool === 'update_lesson' && !body && !text(input.title, 120)) return fail('바꿀 내용이 없습니다.');
+        const meta = { subject: text(input.subject, 40), grade: text(input.grade, 20), unit: text(input.unit, 80), lesson_no: text(input.lesson_no, 20) };
+        const size = body ? (body.mode === 'free' ? `HTML ${body.html.length.toLocaleString()}자(움직이는 활동)` : `구성 ${body.spec.sections.length}개·목표 ${body.spec.goals.length}개`) : '제목만';
+        return {
+          ok: true,
+          step: {
+            tool,
+            input: { ...(cur ? { id: cur.id } : {}), title, meta, ...(body ?? {}) },
+            title: tool === 'create_lesson' ? '수업자료 만들기' : '수업자료 고치기',
+            detail: `${title} · ${size}${tool === 'update_lesson' ? ' · 초안만(학생 링크는 그대로)' : ' · 수업 보드에 띄움'}`,
+          },
+        };
+      }
+      case 'publish_lesson': {
+        if (config.shareMode === 'drive') return fail('학생 링크는 서버판에서만 됩니다. 인쇄나 교실 화면으로 쓰라고 안내하세요.');
+        if (!isUuid(input.id)) return fail('id가 잘못됐습니다. list_lessons 로 확인하세요.');
+        const cur = await this.lessons.get(uid, input.id);
+        if (!cur) return fail('그런 수업자료가 없습니다.');
+        const days = Number.isInteger(input.days) ? Math.min(365, Math.max(1, input.days)) : 30;
+        return { ok: true, step: { tool, input: { id: cur.id, days }, title: '수업자료 학생 링크', detail: `${cur.title} · 지금 초안을 학생 링크·QR 로(${days}일, 정답·교사 메모는 빠짐)` } };
       }
       case 'create_api_connection': {
         if (config.shareMode === 'drive') return fail('바깥 API 연결은 서버판에서만 됩니다. 사용자에게 그렇게 안내하세요.');
@@ -1379,6 +1435,26 @@ export class CommandsService {
         }
         return out;
       }
+      case 'create_lesson': {
+        const made = await this.lessons.create(uid, { title: i.title, meta: i.meta, mode: i.mode, spec: i.spec, html: i.html }, q, commandId);
+        const b = await this.boards.createBlock(uid, { type: 'lesson', title: i.title, config: { lesson_id: made.id } }, q, commandId, boardId);
+        return [
+          { kind: 'created', entity: 'lessons', id: made.id, label: `수업자료 "${i.title}"` },
+          { kind: 'created', entity: 'blocks', id: b.id, label: `블록 "${b.title}"` },
+        ];
+      }
+      case 'update_lesson':
+      case 'publish_lesson': {
+        const before = await q.one<any>(
+          'select title, mode, spec, html, published, publish_token, publish_expires, updated_at from lessons where id = $1 and user_id = $2 and deleted_at is null for update',
+          [i.id, uid],
+        );
+        if (!before) bad('수업자료가 없어졌습니다.');
+        if (step.tool === 'update_lesson')
+          await this.lessons.update(uid, i.id, { title: i.title, ...(i.mode ? { mode: i.mode } : {}), ...(i.spec ? { spec: i.spec } : {}), ...(i.html ? { html: i.html } : {}) }, q);
+        else await this.lessons.publish(uid, i.id, i.days, q);
+        return [{ kind: 'updated', entity: 'lessons', id: i.id, label: `수업자료 "${before.title}"${step.tool === 'publish_lesson' ? ' 학생 링크' : ''}`, before }];
+      }
       case 'create_api_connection': {
         const made = await this.connectors.createApiConnection(uid, i.name, i.spec, null, q);
         await this.notifications.notify(
@@ -1832,6 +1908,11 @@ export class CommandsService {
               [change.id, uid, b.title, b.pinned, json(b.layout_lg), was, b.config ? json(b.config) : null],
             );
           else if (change.entity === 'notifications') await q.query('update notifications set status = $3 where id = $1 and user_id = $2', [change.id, uid, b.status]);
+          else if (change.entity === 'lessons')
+            await q.query(
+              'update lessons set title = $3, mode = $4, spec = $5::jsonb, html = $6, published = $7::jsonb, publish_token = $8, publish_expires = $9, updated_at = coalesce($10::timestamptz, updated_at) where id = $1 and user_id = $2',
+              [change.id, uid, b.title, b.mode, b.spec ? json(b.spec) : null, b.html ?? null, b.published ? json(b.published) : null, b.publish_token ?? null, b.publish_expires ?? null, was],
+            );
           else if (change.entity === 'official_docs')
             await q.query('update official_docs set summary = $3, status = $4, deadline = $5::date, done_at = $6, updated_at = coalesce($7::timestamptz, updated_at) where id = $1 and user_id = $2', [
               change.id,

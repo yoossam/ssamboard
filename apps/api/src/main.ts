@@ -60,7 +60,14 @@ async function bootstrap(): Promise<void> {
   app.useBodyParser('json', { limit: '16mb' });
   // 공유 페이지(/s/<열쇠>)와 학생 퀴즈(/q/<열쇠>)는 /api 밖에서 로그인 없이 연다(shares.controller.ts, quizzes.controller.ts)
   app.setGlobalPrefix('api', {
-    exclude: ['health', { path: 's/:token', method: RequestMethod.GET }, { path: 'q/:token', method: RequestMethod.GET }, { path: 'q/:token', method: RequestMethod.POST }],
+    exclude: [
+      'health',
+      { path: 's/:token', method: RequestMethod.GET },
+      { path: 'q/:token', method: RequestMethod.GET },
+      { path: 'q/:token', method: RequestMethod.POST },
+      { path: 'l/:token', method: RequestMethod.GET },
+      { path: 'l/:token/raw', method: RequestMethod.GET },
+    ],
   });
   app.enableShutdownHooks();
 
@@ -78,7 +85,16 @@ async function bootstrap(): Promise<void> {
       },
     });
     app.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/s/') || req.path.startsWith('/q/') || req.path === '/health' || /\.[a-z0-9]+$/i.test(req.path)) return next();
+      if (
+        req.method !== 'GET' ||
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/s/') ||
+        req.path.startsWith('/q/') ||
+        req.path.startsWith('/l/') ||
+        req.path === '/health' ||
+        /\.[a-z0-9]+$/i.test(req.path)
+      )
+        return next();
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(index);
     });

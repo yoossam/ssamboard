@@ -750,6 +750,19 @@ function QuickTasks({ onFiles, onText }: { onFiles: (files: File[], prompt?: str
           <Icon name="check" size={16} className="text-accent" />
           O·X 퀴즈
         </button>
+        <button
+          type="button"
+          className={chip}
+          onClick={() => ready() && onText('수업자료 만들어 줘 — 과목·학년·주제: ')}
+          title="자료를 첨부하거나 주제만 말하면 HTML 수업자료를 만들어 띄웁니다(끌어서 맞히기 같은 움직이는 활동도)"
+        >
+          <Icon name="image" size={16} className="text-accent" />
+          수업자료 만들기
+        </button>
+        <button type="button" className={chip} onClick={() => useApp.getState().open({ kind: 'lessons' })} title="만든 수업자료를 단원·차시별로">
+          <Icon name="archive" size={16} className="text-accent" />
+          수업 보관함
+        </button>
         <button type="button" className={chip} onClick={() => ready() && onText('방금 낸 퀴즈 결과를 정리해 줘')} title="마감한 퀴즈의 많이 틀린 문항·오답·다시 설명할 점">
           <Icon name="sparkle" size={16} className="text-accent" />
           결과 정리

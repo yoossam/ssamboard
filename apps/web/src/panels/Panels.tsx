@@ -1,3 +1,4 @@
+import { LessonPanel, LessonsPanel } from '../board/lesson';
 import { SuggestionsPanel, WeekPanel } from './Auto';
 import { BoardBgPicker } from '../board/boardStyle';
 import { DocPanel, DocUploadPanel } from '../board/docs';
@@ -779,6 +780,10 @@ function PanelView({ panel }: { panel: Panel }) {
       return <SuggestionsPanel />;
     case 'week':
       return <WeekPanel />;
+    case 'lesson':
+      return <LessonPanel lessonId={panel.lessonId} />;
+    case 'lessons':
+      return <LessonsPanel />;
     default:
       return null;
   }
