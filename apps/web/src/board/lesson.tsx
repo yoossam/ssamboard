@@ -241,6 +241,12 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
                 인쇄용 열기
               </Button>
             )}
+            {!LOCAL_TRACK && (
+              // HTML 한 파일로(글꼴까지 넣어 인터넷 없이도 열림 — 2026-11-30 "HTML 로 결과를 빼 주고")
+              <Button icon="save" onClick={() => (location.href = `/api/lessons/${lesson.id}/frame?download=1`)}>
+                HTML 파일로 받기
+              </Button>
+            )}
             <Button
               icon="edit"
               onClick={() => {
@@ -263,9 +269,23 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
                         <path d={qrSvgPath(qr).d} fill="#111" />
                       </svg>
                     )}
-                    <p className="text-xs break-all text-sub">{lesson.publish_url}</p>
+                    <a href={lesson.publish_url} target="_blank" rel="noopener noreferrer" className="block text-xs break-all text-accent underline" data-lesson-link>
+                      {lesson.publish_url}
+                    </a>
+                    <Button
+                      icon="paste"
+                      className="w-full"
+                      onClick={() =>
+                        void navigator.clipboard?.writeText(lesson.publish_url!).then(
+                          () => useApp.getState().toast('링크를 복사했어요'),
+                          () => window.prompt('이 주소를 복사하세요', lesson.publish_url!),
+                        )
+                      }
+                    >
+                      링크 복사
+                    </Button>
                     {lesson.publish_expires && <p className="text-xs text-sub">{new Date(lesson.publish_expires).toLocaleDateString('ko-KR')}까지</p>}
-                    {lesson.changed && <Notice tone="info">고친 내용은 [다시 게시]해야 학생에게 보여요.</Notice>}
+                    {lesson.changed && <Notice tone="info">고친 내용이 링크에 아직 안 보여요 — [다시 게시]</Notice>}
                     <div className="flex flex-wrap gap-1.5">
                       <Button
                         icon="send"
@@ -297,7 +317,17 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
   );
 }
 
-/** 수업 보관함 — 단원·차시별, 열기·복제·지우기·보드에 놓기 */
+/** 날짜 이름: 오늘·어제·11월 28일(토) */
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 86_400_000);
+  if (diff === 0) return '오늘';
+  if (diff === 1) return '어제';
+  return d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+}
+
+/** 수업 보관함 — 만든 날짜별로 차곡차곡(2026-11-30 선생님), 열기·링크·복제·지우기 */
 export function LessonsPanel() {
   const close = useApp((s) => s.close);
   const replace = useApp((s) => s.replace);
@@ -306,7 +336,7 @@ export function LessonsPanel() {
   const { data = [], isLoading } = useLessons();
   const groups = new Map<string, LessonDto[]>();
   for (const l of data) {
-    const k = [l.subject, l.grade, l.unit].filter(Boolean).join(' · ') || '단원 없음';
+    const k = dayLabel(l.created_at);
     groups.set(k, [...(groups.get(k) ?? []), l]);
   }
   const act = async (fn: () => Promise<unknown>, msg: string) => {
@@ -322,7 +352,7 @@ export function LessonsPanel() {
     <Sheet title="수업 보관함" icon="archive" onClose={close} width={760} tall>
       <div className="space-y-4 p-4" data-lessons>
         <div className="flex items-center gap-2">
-          <p className="min-w-0 flex-1 text-sm text-sub">AI 로 만든 수업자료가 단원별로 쌓여요. 지난 자료를 복제해 다음 차시로 고쳐 쓰세요.</p>
+          <p className="min-w-0 flex-1 text-sm text-sub">AI 로 만든 수업자료가 만든 날짜별로 쌓여요. 자료마다 학생 링크(HTML 페이지)가 있고, 지난 자료를 복제해 다음 차시로 고쳐 쓰세요.</p>
           <Button
             icon="sparkle"
             tone="primary"
@@ -350,7 +380,12 @@ export function LessonsPanel() {
                       {l.lesson_no ? `${l.lesson_no}차시 · ` : ''}
                       {l.title}
                     </button>
-                    {l.publish_url && <Tag>링크</Tag>}
+                    {[l.subject, l.grade, l.unit].some(Boolean) && <span className="hidden shrink-0 text-xs text-sub sm:inline">{[l.subject, l.grade, l.unit].filter(Boolean).join(' · ')}</span>}
+                    {l.publish_url && (
+                      <a href={l.publish_url} target="_blank" rel="noopener noreferrer" className="shrink-0" title="학생 링크(HTML 페이지) 열기">
+                        <Tag tone="accent">링크</Tag>
+                      </a>
+                    )}
                     <button type="button" className="shrink-0 text-xs text-sub hover:text-accent" onClick={() => void act(() => api.post(`/lessons/${l.id}/duplicate`, {}), '복제했어요')}>
                       복제
                     </button>
@@ -366,4 +401,14 @@ export function LessonsPanel() {
       </div>
     </Sheet>
   );
+}
+
+/** 승인·바로 처리로 방금 만든 수업자료를 크게 연다 — 링크·QR 이 바로 보이게(2026-11-30 "만들면 링크를 주도록") */
+export function openCreatedLesson(touched: { entity: string; id: string }[] | undefined): boolean {
+  const id = touched?.find((t) => t.entity === 'lessons')?.id;
+  if (!id) return false;
+  const app = useApp.getState();
+  app.closeAi();
+  void reload().then(() => app.open({ kind: 'lesson', lessonId: id }));
+  return true;
 }

@@ -51,3 +51,29 @@ export function parseJoinName(text: string): { number: number | null; key: strin
   const m = text.trim().match(/^(\d{1,3})\s*(?:번|\.|\))?\s*(.+)$/);
   return { number: m ? Number(m[1]) : null, key: studentKey(m ? m[2] : text) };
 }
+
+/** 두 글자 성(남궁·선우·제갈·황보 등) */
+const DOUBLE_SURNAMES = ['남궁', '선우', '제갈', '황보', '독고', '사공', '서문', '동방', '어금', '망절'];
+/** 이름만(성을 뗀 것) — 명단은 '성+이름'이 기본(2026-11-30 선생님 "이름만 같아도 같은 학생") */
+export function givenNames(key: string): string[] {
+  const out: string[] = [];
+  if (key.length >= 2) out.push(key.slice(1));
+  if (key.length >= 3 && DOUBLE_SURNAMES.some((d) => key.startsWith(d))) out.push(key.slice(2));
+  return out;
+}
+
+/**
+ * 학생이 적은 이름으로 명단에서 찾기. 성+이름이 같으면 그 학생, 없으면 이름만 같은 학생.
+ * 둘 이상이면(동명이인·이름만 같은 친구) 번호로 가르고, 번호가 없으면 ambiguous.
+ */
+export function matchStudent<T extends { name_key: string; number: number | null }>(students: T[], input: string): { kind: 'ok'; student: T } | { kind: 'none' } | { kind: 'ambiguous' } {
+  const want = parseJoinName(input);
+  if (!want.key) return { kind: 'none' };
+  const base = (k: string) => k.split('#')[0];
+  const full = students.filter((s) => base(s.name_key) === want.key);
+  const pool = full.length > 0 ? full : students.filter((s) => givenNames(base(s.name_key)).includes(want.key));
+  if (pool.length === 1) return { kind: 'ok', student: pool[0] };
+  if (pool.length === 0) return { kind: 'none' };
+  const byNo = want.number === null ? [] : pool.filter((s) => s.number === want.number);
+  return byNo.length === 1 ? { kind: 'ok', student: byNo[0] } : { kind: 'ambiguous' };
+}

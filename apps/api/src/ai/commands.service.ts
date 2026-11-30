@@ -70,6 +70,7 @@ import {
   DOC_STATUS_LABEL,
   type DocStatus,
   checkApiSpec,
+  type LessonSpec,
 } from '@jarvis/shared';
 import type { UserRow } from '../auth/auth.types';
 import { BoardsService } from '../boards/boards.service';
@@ -1436,7 +1437,15 @@ export class CommandsService {
         return out;
       }
       case 'create_lesson': {
-        const made = await this.lessons.create(uid, { title: i.title, meta: i.meta, mode: i.mode, spec: i.spec, html: i.html }, q, commandId);
+        // quiz_url 'auto' = 같은 계획에서 방금 만든 쌤보드 퀴즈(2026-11-30 "수업자료 안 퀴즈도 쌤보드 퀴즈로, QR 자동")
+        let spec = i.spec as LessonSpec | undefined;
+        if (spec?.sections.some((s) => s.quiz_url === 'auto')) {
+          const qz = await q.one<{ token: string }>("select token from quizzes where command_id = $1 and user_id = $2 and source = 'board' order by created_at desc limit 1", [commandId, uid]);
+          spec = { ...spec, sections: spec.sections.map((s) => (s.quiz_url === 'auto' ? (qz ? { ...s, quiz_url: `/q/${qz.token}` } : (({ quiz_url: _q, ...rest }) => rest)(s)) : s)) };
+        }
+        const made = await this.lessons.create(uid, { title: i.title, meta: i.meta, mode: i.mode, spec, html: i.html }, q, commandId);
+        // 만들면 늘 학생 링크(HTML 페이지)도 — 서버판만(드라이브판은 서버가 없다)
+        if (config.shareMode === 'server') await this.lessons.publish(uid, made.id, 30, q);
         const b = await this.boards.createBlock(uid, { type: 'lesson', title: i.title, config: { lesson_id: made.id } }, q, commandId, boardId);
         return [
           { kind: 'created', entity: 'lessons', id: made.id, label: `수업자료 "${i.title}"` },
@@ -1450,9 +1459,11 @@ export class CommandsService {
           [i.id, uid],
         );
         if (!before) bad('수업자료가 없어졌습니다.');
-        if (step.tool === 'update_lesson')
+        if (step.tool === 'update_lesson') {
           await this.lessons.update(uid, i.id, { title: i.title, ...(i.mode ? { mode: i.mode } : {}), ...(i.spec ? { spec: i.spec } : {}), ...(i.html ? { html: i.html } : {}) }, q);
-        else await this.lessons.publish(uid, i.id, i.days, q);
+          // 고친 내용을 학생 링크에도 바로(링크가 살아 있을 때)
+          await this.lessons.republishIfLive(uid, i.id, q);
+        } else await this.lessons.publish(uid, i.id, i.days, q);
         return [{ kind: 'updated', entity: 'lessons', id: i.id, label: `수업자료 "${before.title}"${step.tool === 'publish_lesson' ? ' 학생 링크' : ''}`, before }];
       }
       case 'create_api_connection': {

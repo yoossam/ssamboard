@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkFreeHtml, checkLessonSpec, classifyByName, pageScore, renderLessonHtml, searchTerms, splitParts, wrapFreeHtml } from '@jarvis/shared';
+import { freeWrapperHtml, checkFreeHtml, checkLessonSpec, classifyByName, pageScore, renderLessonHtml, searchTerms, splitParts, wrapFreeHtml } from '@jarvis/shared';
 import { parsePages } from '../src/refs/refs.service';
 
 const spec = {
@@ -107,5 +107,18 @@ describe('쪽 범위 막기', () => {
     assert.deepEqual(parsePages('9'.repeat(309), 10), []);
     assert.deepEqual(parsePages('1-99999', 3), [1, 2, 3]);
     assert.equal(parsePages(Array(1000).fill('1').join(','), 5).length, 1);
+  });
+});
+
+describe('수업자료 링크·QR(2026-11-30)', () => {
+  it("quiz_url 'auto' 를 받고, 페이지 QR 은 모서리에(인쇄 때 숨김)", () => {
+    const c = checkLessonSpec({ title: 't', goals: [], sections: [{ kind: 'quiz', title: 'q', quiz_url: 'auto' }] });
+    assert.ok(c.ok);
+    if (!c.ok) return;
+    const t = renderLessonHtml(c.spec, 'teacher', '', '', 'https://example.com/l/abcdefghijklmnop');
+    assert.ok(t.includes('class="qrc"') && t.includes('example.com/l/abcdefghijklmnop') && t.includes('@media print{.qrc{display:none}}'));
+    assert.ok(!renderLessonHtml(c.spec, 'teacher').includes('class="qrc"'));
+    const w = freeWrapperHtml('t', '/l/x/raw', 'https://example.com/l/x');
+    assert.ok(w.includes('class="qrc"') && !/<script/i.test(w));
   });
 });

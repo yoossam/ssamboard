@@ -452,6 +452,28 @@ export async function run() {
   await quizSvc.setStatus(meRow.id, quizId, 'closed');
   const sClosed = await quizSvc.submit(qtok, '1.1.1.1', { name: '15번', q1: '0' });
   const quizUndo = await cmds.undo(meRow, quizPlan.id);
+  // 수업자료 + 퀴즈 한 계획(2026-11-30): 퀴즈를 먼저 만들고 수업자료의 quiz_url "auto" 에 그 주소, 만들면 학생 링크가 저절로
+  const pairPlan = await runWithBoard('class', async () => {
+    const pq = await cmds.prepare(meRow, 'create_quiz', { title: '환경 퀴즈', questions: [{ type: 'ox', text: '모든 지역의 환경은 같다', answer: 'X' }] });
+    const pl = await cmds.prepare(meRow, 'create_lesson', {
+      title: '다양한 환경',
+      mode: 'template',
+      spec: {
+        title: '다양한 환경',
+        goals: ['환경을 안다'],
+        sections: [
+          { kind: 'intro', title: '열기', body: '사진 보기' },
+          { kind: 'quiz', title: '확인 퀴즈', quiz_url: 'auto' },
+        ],
+      },
+    });
+    if (!pq.ok || !pl.ok) throw new Error(`${(pq as any).error ?? ''} ${(pl as any).error ?? ''}`);
+    return cmds.propose(meRow.id, null, [pq.step, pl.step]);
+  });
+  const pairApplied = await cmds.apply(meRow, pairPlan.id);
+  const pairLesson = (await db.query<any>('select spec, publish_token from lessons where id = $1', [pairApplied.touched?.find((t: any) => t.entity === 'lessons')?.id]))[0];
+  const pairQuizTok = (await db.query<{ token: string }>('select token from quizzes where id = $1', [pairApplied.touched?.find((t: any) => t.entity === 'quizzes')?.id]))[0]?.token;
+  out.lessonQuiz = { quizUrl: pairLesson?.spec?.sections?.[1]?.quiz_url === `/q/${pairQuizTok}`, linked: !!pairLesson?.publish_token };
   out.quiz = {
     badQuiz: badQuiz.ok ? '' : badQuiz.error,
     detail: quizApplied.steps[0]?.detail,

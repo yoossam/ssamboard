@@ -32,6 +32,7 @@ export function sendLesson(
   view: 'teacher' | 'student',
   ancestors: string,
   rawUrl?: string,
+  selfUrl?: string,
 ): void {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -41,11 +42,11 @@ export function sendLesson(
   if (doc.mode === 'free') {
     // 겉 문서(스크립트 없음) — 안쪽 틀이 바깥 주소로 가지 못하게 frame-src 'self'
     res.setHeader('Content-Security-Policy', `${FREE_WRAPPER_CSP}; frame-ancestors ${ancestors}`);
-    res.type('html').send(freeWrapperHtml(doc.title ?? '수업자료', rawUrl ?? ''));
+    res.type('html').send(freeWrapperHtml(doc.title ?? '수업자료', rawUrl ?? '', selfUrl));
     return;
   }
   res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors ${ancestors}`);
-  res.type('html').send(renderLessonHtml(doc.spec as LessonSpec, view, config.publicUrl, lessonFontCss()));
+  res.type('html').send(renderLessonHtml(doc.spec as LessonSpec, view, config.publicUrl, lessonFontCss(), selfUrl));
 }
 
 @Controller('lessons')
@@ -64,10 +65,21 @@ export class LessonsController {
 
   /** 앱 안 미리 보기·교실 화면 틀(초안). view=student 면 정답·메모를 뺀다 */
   @Get(':id/frame')
-  async frame(@Auth() ctx: AuthCtx, @Param('id') id: string, @Query('view') view: string, @Res() res: Response): Promise<void> {
+  async frame(@Auth() ctx: AuthCtx, @Param('id') id: string, @Query('view') view: string, @Query('download') download: string, @Res() res: Response): Promise<void> {
     const l = await this.lessons.get(ctx.user.id, uuid(id));
     if (!l) notFound('수업자료');
-    sendLesson(res, l!, view === 'student' ? 'student' : 'teacher', "'self'", `/api/lessons/${l!.id}/raw`);
+    // HTML 파일로 내려받기(2026-11-30 "HTML 로 결과를 빼 주고") — 학생용, 글꼴까지 넣은 한 파일(인터넷 없이도 열림)
+    if (download === '1') {
+      const html =
+        l!.mode === 'free' ? wrapFreeHtml(l!.html ?? '', lessonFontCss()) : renderLessonHtml(l!.spec as LessonSpec, 'student', config.publicUrl, lessonFontCss(), l!.publish_url ?? undefined);
+      res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${l!.title.replace(/[\\/:*?"<>|]/g, '_')}.html`)}`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.type('application/octet-stream').send(html);
+      return;
+    }
+    // 교사용 화면(교실 TV)에는 학생 링크 QR 을 모서리에
+    sendLesson(res, l!, view === 'student' ? 'student' : 'teacher', "'self'", `/api/lessons/${l!.id}/raw`, l!.publish_url ?? undefined);
   }
 
   /** 자유 HTML 안쪽 문서(겉 문서 /frame 안에서만) */
@@ -120,7 +132,7 @@ export class PublicLessonController {
         );
       return;
     }
-    sendLesson(res, doc, 'student', "'none'", `/l/${token}/raw`);
+    sendLesson(res, doc, 'student', "'none'", `/l/${token}/raw`, `${config.publicUrl}/l/${token}`);
   }
 
   @Public()

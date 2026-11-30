@@ -90,7 +90,9 @@ export function checkLessonSpec(input: unknown): { ok: true; spec: LessonSpec } 
     const links = (Array.isArray(s.links) ? s.links : []).slice(0, 10).map((l: any) => ({ title: str(l?.title, 120) || str(l?.url, 120), url: str(l?.url, 2000) }));
     for (const l of links) if (!HTTPS_RE.test(l.url)) return { ok: false, error: `링크는 https 주소만 됩니다: ${l.url.slice(0, 80)}` };
     const quiz_url = str(s.quiz_url, 2000);
-    if (quiz_url && !HTTPS_RE.test(quiz_url) && !/^\/q\/[A-Za-z0-9_-]{8,64}$/.test(quiz_url)) return { ok: false, error: 'quiz_url 은 https 주소나 /q/<토큰> 이어야 합니다.' };
+    // 'auto' = 같은 계획에서 만든 쌤보드 퀴즈의 주소를 적용할 때 넣는다(commands.service — 2026-11-30)
+    if (quiz_url && quiz_url !== 'auto' && !HTTPS_RE.test(quiz_url) && !/^\/q\/[A-Za-z0-9_-]{8,64}$/.test(quiz_url))
+      return { ok: false, error: "quiz_url 은 'auto'(같은 계획의 퀴즈)·https 주소·/q/<토큰> 이어야 합니다." };
     sections.push({
       kind,
       title: str(s.title, 120) || LESSON_SECTION_LABEL[kind],
@@ -166,8 +168,18 @@ export const LESSON_FREE_CSP =
  * 자유 HTML 을 감싸는 겉 문서(2026-11-29 코덱스 방어 검토): 겉 문서의 frame-src 'self' 가 안쪽 틀이 바깥 주소로 가는 것(자기 틀 이동 포함)을 막는다
  * — 가짜 로그인 화면이 입력값을 주소에 실어 보내는 길을 끊는다. 겉 문서는 스크립트가 없고, 안쪽은 sandbox(다른 출처).
  */
-export function freeWrapperHtml(title: string, rawUrl: string): string {
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}</style></head><body><iframe src="${esc(rawUrl)}" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${esc(title)}"></iframe></body></html>`;
+export function freeWrapperHtml(title: string, rawUrl: string, selfUrl?: string): string {
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style>html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}${QR_CORNER_CSS}</style></head><body><iframe src="${esc(rawUrl)}" sandbox="allow-scripts" referrerpolicy="no-referrer" title="${esc(title)}"></iframe>${selfUrl ? qrCorner(selfUrl) : ''}</body></html>`;
+}
+
+/**
+ * 페이지 QR(2026-11-30 선생님 "링크를 주고 QR 도 자동으로"): 오른쪽 아래 모서리, 눌러서 접기(스크립트 없이 details).
+ * 교실 TV 에 띄우면 학생이 찍어 자기 기기로 같은 페이지를 연다.
+ */
+const QR_CORNER_CSS =
+  '.qrc{position:fixed;right:14px;bottom:14px;z-index:9;background:#fff;border:1px solid #dce3ce;border-radius:12px;padding:8px 10px;box-shadow:0 4px 16px rgba(0,0,0,.12);font:13px system-ui,sans-serif;color:#3e481d}.qrc summary{cursor:pointer;list-style:none;text-align:center;font-weight:600}.qrc summary::-webkit-details-marker{display:none}.qrc svg{display:block;width:150px;height:150px;margin-top:6px}.qrc p{margin:4px 0 0;max-width:150px;word-break:break-all;font-size:11px;color:#5a6b2a}@media print{.qrc{display:none}}';
+function qrCorner(url: string): string {
+  return `<details class="qrc" open><summary>📱 이 페이지 QR</summary>${qrSvg(url)}<p>${esc(url.replace(/^https?:\/\//, ''))}</p></details>`;
 }
 export const FREE_WRAPPER_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'";
 
@@ -234,7 +246,7 @@ footer{text-align:center;color:var(--sub);font-size:.8rem;margin-top:18px}
  * 틀 방식 수업자료 → HTML 한 장(스크립트 없음). view: teacher(정답·메모 보임) / student(뺌).
  * quizBase 는 /q/ 상대 주소를 QR 로 그릴 때 앞에 붙일 서버 주소. fontCss 는 에이투지체 @font-face(서버는 data: 로 넣고, 드라이브판은 주소로).
  */
-export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', quizBase = '', fontCss = ''): string {
+export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', quizBase = '', fontCss = '', selfUrl?: string): string {
   const meta = [spec.subject, spec.grade, spec.unit, spec.lesson_no && `${spec.lesson_no}차시`, spec.minutes && `${spec.minutes}분`].filter(Boolean).join(' · ');
   const sec = spec.sections
     .map((s) => {
@@ -254,7 +266,7 @@ export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', 
     })
     .join('');
   const goals = spec.goals.length ? `<div class="goals"><b>🎯 오늘의 목표</b><ul>${spec.goals.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></div>` : '';
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(spec.title)}</title><style>${fontCss}${LESSON_CSS}</style></head><body><main><header class="head">${meta ? `<p class="meta">${esc(meta)}</p>` : ''}<h1>${esc(spec.title)}</h1></header>${goals}${sec}<footer>쌤보드 수업자료${view === 'teacher' ? ' · 교사용(정답·메모 포함)' : ''}</footer></main></body></html>`;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(spec.title)}</title><style>${fontCss}${LESSON_CSS}${selfUrl ? QR_CORNER_CSS : ''}</style></head><body><main><header class="head">${meta ? `<p class="meta">${esc(meta)}</p>` : ''}<h1>${esc(spec.title)}</h1></header>${goals}${sec}<footer>쌤보드 수업자료${view === 'teacher' ? ' · 교사용(정답·메모 포함)' : ''}</footer></main>${selfUrl ? qrCorner(selfUrl) : ''}</body></html>`;
 }
 
 export interface LessonDto {
@@ -272,4 +284,6 @@ export interface LessonDto {
   /** 초안이 게시본과 다른가 */
   changed: boolean;
   updated_at: string;
+  /** 만든 날(보관함을 날짜별로) */
+  created_at: string;
 }

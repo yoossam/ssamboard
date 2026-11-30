@@ -1,5 +1,6 @@
 import { VoiceButton } from './Voice';
 import { openCreatedQuiz } from '../board/quiz';
+import { openCreatedLesson } from '../board/lesson';
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import {
@@ -195,8 +196,11 @@ function aiEventHandler(replyId: number, get: () => AiState, set: (p: Partial<Ai
     // 단계 목록(CLI 처럼 — 같은 도구도 할 때마다 한 줄, 무엇을·어디를)
     else if (event.type === 'tool') patch(replyId, { tools: [...msg.tools, event.detail ? `${event.label} — ${event.detail}` : event.label], progress: undefined });
     else if (event.type === 'progress') patch(replyId, { progress: event.label });
-    else if (event.type === 'plan') patch(replyId, { plan: event.command });
-    else if (event.type === 'error') patch(replyId, { error: event.message });
+    else if (event.type === 'plan') {
+      patch(replyId, { plan: event.command });
+      // 바로 처리된 수업자료는 바로 크게 — 링크·QR 이 보이게
+      if (event.command.status === 'applied') openCreatedLesson(event.command.touched);
+    } else if (event.type === 'error') patch(replyId, { error: event.message });
     else if (event.type === 'open') openScreen(event.target, event.id);
     else if (event.type === 'done') {
       set({ conversationId: event.conversation_id });
@@ -471,7 +475,7 @@ function PlanCard({ msg }: { msg: AiMsg }) {
       if (action !== 'cancel') await refresh();
       // 바뀐 곳을 보드에서 잠깐 강조한다(옆 패널이면 바로 보이고, 겹친 창이면 [보드에서 보기]로 — UX 토론 J)
       // 퀴즈는 승인하면 바로 크게(학생 주소) 연다 — [퀴즈 시작] 한 번으로 학생에게(세 모델 합의)
-      if (action === 'apply' && openCreatedQuiz(next.touched)) return;
+      if (action === 'apply' && (openCreatedLesson(next.touched) || openCreatedQuiz(next.touched))) return;
       if (action === 'apply') {
         const n = blocksFor(next, queryClient.getQueryData<BoardDto>(boardKey())?.blocks ?? []).length;
         if (n > 0) useApp.getState().flash(blocksFor(next, queryClient.getQueryData<BoardDto>(boardKey())?.blocks ?? []));

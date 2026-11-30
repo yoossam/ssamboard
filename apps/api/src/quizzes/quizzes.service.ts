@@ -15,7 +15,7 @@ import {
   type QuizStatus,
   type QuizEntry,
   type QuizRosterRow,
-  parseJoinName,
+  matchStudent,
 } from '@jarvis/shared';
 import { ConnectorsService } from '../connectors/connectors.service';
 import { answerText, createGoogleQuiz, listFormResponses, setAcceptingResponses, type Fetch } from '../connectors/google-forms';
@@ -340,15 +340,15 @@ export class QuizzesService {
       .trim()
       .slice(0, QUIZ_NAME_MAX);
     if (!name) return { ok: false, status: 400, message: '이름을 적어 주세요.' };
-    // 같은 이름이 둘 이상(동명이인)이면 번호와 함께 적어야 한다 — 저장 열쇠 '이름#번호'(코덱스 검토)
-    const want = parseJoinName(name);
-    const found = await this.db.query<{ id: string; name: string; name_key: string }>(
-      "select id, name, name_key from students where user_id = $1 and deleted_at is null and (name_key = $2 or name_key like $2 || '#%')",
-      [quiz.user_id, want.key],
+    // 성+이름이 같으면 그 학생, 아니면 이름만 같은 학생(2026-11-30 선생님). 동명이인·이름만 같은 친구는 번호와 함께(코덱스 검토)
+    const list = await this.db.query<{ id: string; name: string; name_key: string; number: number | null }>(
+      'select id, name, name_key, number from students where user_id = $1 and deleted_at is null',
+      [quiz.user_id],
     );
-    const student = found.length === 1 ? found[0] : found.find((s) => want.number !== null && s.name_key === `${want.key}#${want.number}`);
-    if (found.length > 1 && !student) return { ok: false, status: 400, message: '같은 이름이 명단에 둘 있어요. 번호와 함께 적어 주세요(예: 3 김민수).' };
-    if (!student) return { ok: false, status: 400, message: '명단에 없는 이름이에요. 선생님이 입력한 이름과 똑같이 적어 주세요.' };
+    const m = matchStudent(list, name);
+    if (m.kind === 'ambiguous') return { ok: false, status: 400, message: '같은 이름이 명단에 둘 있어요. 성까지 다 적거나 번호와 함께 적어 주세요(예: 3 김민수).' };
+    if (m.kind === 'none') return { ok: false, status: 400, message: '명단에 없는 이름이에요. 선생님이 입력한 이름과 똑같이 적어 주세요.' };
+    const student = m.student;
     const done = await this.db.one('select 1 from quiz_responses where quiz_id = $1 and student_id = $2', [quiz.id, student.id]);
     if (done) return { ok: false, status: 409, message: `${student.name} 학생은 이미 냈어요. 다시 내야 하면 선생님께 말해 주세요.` };
     // 이미 다른 기기로 들어온 학생은 다시 못 들어온다 — 남이 이름을 적어 자리를 빼앗지 못하게(코덱스 검토). 선생님이 입장 판에서 풀어 준다

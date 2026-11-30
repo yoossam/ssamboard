@@ -27,11 +27,12 @@ export class LessonsService {
       publish_expires: r.publish_expires ? new Date(r.publish_expires).toISOString() : null,
       changed: !!r.publish_token && changed,
       updated_at: new Date(r.updated_at).toISOString(),
+      created_at: new Date(r.created_at).toISOString(),
     };
   }
 
   async list(userId: string, q: Queryable = this.db): Promise<LessonDto[]> {
-    const rows = await q.query('select * from lessons where user_id = $1 and deleted_at is null order by unit, lesson_no, updated_at desc limit 300', [userId]);
+    const rows = await q.query('select * from lessons where user_id = $1 and deleted_at is null order by created_at desc limit 300', [userId]);
     return rows.map((r) => this.dto(r));
   }
 
@@ -100,6 +101,12 @@ export class LessonsService {
     );
     if (!r) notFound('수업자료');
     return { url: `${config.publicUrl}/l/${r!.publish_token}`, expires: new Date(r!.publish_expires).toISOString() };
+  }
+
+  /** 고친 뒤 학생 링크도 새 내용으로(링크가 살아 있을 때만 — 2026-11-30 "만들면 늘 링크") */
+  async republishIfLive(userId: string, id: string, q: Queryable = this.db): Promise<void> {
+    const r = await q.one('select 1 from lessons where id = $1 and user_id = $2 and publish_token is not null and (publish_expires is null or publish_expires > now())', [id, userId]);
+    if (r) await this.publish(userId, id, 30, q);
   }
 
   async unpublish(userId: string, id: string): Promise<void> {

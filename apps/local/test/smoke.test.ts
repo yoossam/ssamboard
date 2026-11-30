@@ -204,6 +204,8 @@ test('서버 코드가 브라우저 틀(PGlite)에서 그대로 돈다', async (
   assert.equal(r.fileEdit.sawGrid, true);
   // AI 한 요청 안의 단계들은 시스템 지시·시각·도구가 똑같다(긴 작업 도중 분이 바뀌어도 — 생각 기록 묶임 400 방지)
   assert.equal(r.samePrefix, true);
+  // 수업자료 안 퀴즈는 같은 계획의 쌤보드 퀴즈 주소로, 수업자료는 만들면 학생 링크가 저절로(2026-11-30)
+  assert.deepEqual(r.lessonQuiz, { quizUrl: true, linked: true });
   // 자료실: 업무 보드에서 올림·계획서로 분류·여러 쪽, 글 검색이 마지막 쪽(예산)을 찾고 그 쪽을 읽는다
   assert.deepEqual(r.refs, { added: { area: 'work', kind: 'plan', pages: true, in_drive: false, available: true }, hit: { id: true, last: true }, read: [true] });
   assert.equal(r.fileEdit.detail, ['성적.xlsx → 성적 (고침).xlsx · 바뀌는 곳 2곳', '· A2:B2: 바탕 빨강', '· C1: (빈칸) → 확인', '(AI 설명: 60점 미만 빨간색)'].join('\n'));
