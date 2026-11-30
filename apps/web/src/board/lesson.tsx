@@ -241,6 +241,7 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
   const [view, setView] = useState<'teacher' | 'student'>('teacher');
   const [stepping, setStepping] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [addVideo, setAddVideo] = useState(false);
   if (!lesson)
     return (
       <Sheet title="수업자료" icon="image" onClose={close}>
@@ -300,6 +301,11 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
                 HTML 파일로 받기
               </Button>
             )}
+            {lesson.mode === 'template' && lesson.spec && (
+              <Button icon="image" onClick={() => setAddVideo((x) => !x)}>
+                영상 넣기
+              </Button>
+            )}
             <Button
               icon="edit"
               onClick={() => {
@@ -310,6 +316,7 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
               AI 로 고치기
             </Button>
           </div>
+          {addVideo && lesson.spec && <VideoForm lesson={lesson} onDone={() => setAddVideo(false)} />}
           <div className="flex min-h-0 flex-1">
             <LessonFrame lesson={lesson} view={view} className="min-h-0 flex-1 border-0 bg-white" />
             {!LOCAL_TRACK && (
@@ -367,6 +374,73 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
         </div>
       </ClassSheet>
     </>
+  );
+}
+
+/**
+ * 영상 넣기(2026-11-30 선생님 "영상이 빠졌다 — 페이지 안에"): AI 없이 유튜브 주소·구간·자리. 쌤보드가 넣을 수 있는 영상인지 확인하고 학생 링크에도 바로.
+ * 영상 자리(영상 없는 영상 구성 — AI 가 주소 없이 만들 때 남김)가 있으면 그 자리를 먼저 고른다.
+ */
+function VideoForm({ lesson, onDone }: { lesson: LessonDto; onDone: () => void }) {
+  const toast = useApp((s) => s.toast);
+  const secs = lesson.spec?.sections ?? [];
+  const holeAt = secs.findIndex((x) => x.kind === 'video' && !x.video);
+  const [url, setUrl] = useState('');
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [at, setAt] = useState<number>(holeAt >= 0 ? holeAt : Math.min(0, secs.length - 1));
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.post(`/lessons/${lesson.id}/video`, { url: url.trim(), start: start.trim() || undefined, end: end.trim() || undefined, at });
+      await reload();
+      toast('영상을 넣었어요 — 학생 링크에도 바로 보여요');
+      onDone();
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const inp = 'h-9 rounded-lg border bg-card px-2 text-sm';
+  return (
+    <div className="flex shrink-0 flex-wrap items-end gap-2 border-b border-rule bg-ground px-3 py-2 text-sm" data-video-form>
+      <label className="flex min-w-60 flex-1 flex-col gap-0.5">
+        <span className="text-xs text-sub">유튜브 주소</span>
+        <input className={inp} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://youtu.be/…" autoFocus />
+      </label>
+      <label className="flex w-24 flex-col gap-0.5">
+        <span className="text-xs text-sub">시작</span>
+        <input className={inp} value={start} onChange={(e) => setStart(e.target.value)} placeholder="1:00" />
+      </label>
+      <label className="flex w-24 flex-col gap-0.5">
+        <span className="text-xs text-sub">끝</span>
+        <input className={inp} value={end} onChange={(e) => setEnd(e.target.value)} placeholder="2:30" />
+      </label>
+      <label className="flex min-w-44 flex-col gap-0.5">
+        <span className="text-xs text-sub">넣을 자리</span>
+        <select className={inp} value={at} onChange={(e) => setAt(Number(e.target.value))}>
+          <option value={-1}>맨 앞</option>
+          {secs.map((x, i) => (
+            <option key={i} value={i}>
+              {x.kind === 'video' && !x.video ? `🎬 영상 자리: ${x.title}` : `「${x.title}」 뒤`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button icon="check" tone="primary" disabled={busy || !url.trim()} onClick={() => void save()}>
+        넣기
+      </Button>
+      <a
+        className="pb-2 text-xs text-accent underline"
+        href={`https://www.youtube.com/results?search_query=${encodeURIComponent([lesson.subject, lesson.title].filter(Boolean).join(' '))}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        유튜브에서 찾기 ↗
+      </a>
+    </div>
   );
 }
 

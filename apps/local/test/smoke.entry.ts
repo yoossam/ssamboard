@@ -500,6 +500,29 @@ export async function run() {
     ],
   });
   out.studentsAi = { afterReplace, addDetail: addRes.detail, afterAdd, afterUndo, same };
+  // 영상 넣기(AI 없이 — 2026-11-30): 영상 자리를 채우고, 넣기 막힌 영상은 거절
+  const lessonsSvc = new LessonsService(db as any);
+  const vl = await lessonsSvc.create(meRow.id, {
+    title: '영상 시험',
+    mode: 'template',
+    spec: {
+      title: '영상 시험',
+      goals: [],
+      sections: [
+        { kind: 'intro', title: '열기' },
+        { kind: 'video', title: '도입 영상', links: [{ title: '유튜브에서 찾기', url: 'https://www.youtube.com/results?search_query=x' }] },
+      ],
+    },
+  });
+  await lessonsSvc.setVideo(meRow.id, vl.id, { url: 'https://youtu.be/dQw4w9WgXcQ', start: '1:00', end: '2:30', at: 1 }, async () => ({ kind: 'ok' }));
+  const vSpec = (await lessonsSvc.get(meRow.id, vl.id))!.spec!;
+  const vBlocked = await lessonsSvc
+    .setVideo(meRow.id, vl.id, { url: 'https://youtu.be/aaaaaaaaaaa' }, async () => ({ kind: 'blocked' }))
+    .then(
+      () => 'ok',
+      (e: any) => String(e.message).slice(0, 20),
+    );
+  out.lessonVideo = { sections: vSpec.sections.length, filled: vSpec.sections[1].video, title: vSpec.sections[1].title, blocked: vBlocked };
   out.lessonQuiz = { quizUrl: pairLesson?.spec?.sections?.[1]?.quiz_url === `/q/${pairQuizTok}`, linked: !!pairLesson?.publish_token };
   out.quiz = {
     badQuiz: badQuiz.ok ? '' : badQuiz.error,

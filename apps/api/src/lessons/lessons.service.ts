@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { checkFreeHtml, checkLessonSpec, type LessonDto, type LessonSpec } from '@jarvis/shared';
+import { checkFreeHtml, checkLessonSpec, type LessonDto, type LessonSpec, youtubeId } from '@jarvis/shared';
 import { bad, notFound } from '../common/http';
 import { config } from '../config';
 import { Db, type Queryable } from '../db/db.service';
@@ -101,6 +101,31 @@ export class LessonsService {
     );
     if (!r) notFound('수업자료');
     return { url: `${config.publicUrl}/l/${r!.publish_token}`, expires: new Date(r!.publish_expires).toISOString() };
+  }
+
+  /**
+   * 영상 넣기(2026-11-30 선생님 "영상이 빠졌다 — 페이지 안에 넣어 줘"): AI 없이 주소·구간으로 바로.
+   * at: 그 번호의 영상 자리(영상 없는 video 구성)를 채우거나, 그 번호 뒤에 새 영상 구성을 끼운다(-1 이면 맨 앞). 넣기 막힌 영상은 거절.
+   */
+  async setVideo(userId: string, id: string, input: { url?: unknown; start?: unknown; end?: unknown; title?: unknown; at?: unknown }, check: (id: string) => Promise<{ kind: string }>): Promise<void> {
+    const cur = await this.get(userId, id);
+    if (!cur) notFound('수업자료');
+    if (cur!.mode !== 'template' || !cur!.spec) bad('움직이는 활동(자유 HTML)에는 영상을 넣을 수 없어요. 틀 방식 수업자료에 넣어 주세요.');
+    const vid = youtubeId(input.url);
+    if (!vid) bad('유튜브 주소를 알아보지 못했어요(watch·youtu.be·shorts 주소).');
+    const c = await check(vid!);
+    if (c.kind === 'blocked') bad('이 영상은 주인이 다른 사이트에 넣기를 막아 두어 수업 페이지에서 재생되지 않아요. 다른 영상을 골라 주세요.');
+    if (c.kind === 'missing') bad('없는 영상이거나 비공개예요. 주소를 확인해 주세요.');
+    const secs = [...cur!.spec!.sections];
+    const at = Number.isInteger(input.at) ? Math.max(-1, Math.min(secs.length - 1, input.at as number)) : -2;
+    const title = typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : (c as any).title ? String((c as any).title).slice(0, 120) : '영상';
+    const section: any = { kind: 'video', title, youtube: vid, start: input.start, end: input.end };
+    if (at >= 0 && secs[at]?.kind === 'video' && !secs[at].video) secs[at] = { ...secs[at], ...section, title: secs[at].title || title, links: undefined };
+    else secs.splice(at === -2 ? Math.min(1, secs.length) : at + 1, 0, section);
+    const checked = checkLessonSpec({ ...cur!.spec, sections: secs });
+    if (!checked.ok) bad(checked.error);
+    await this.update(userId, id, { spec: (checked as { spec: LessonSpec }).spec });
+    await this.republishIfLive(userId, id);
   }
 
   /** 고친 뒤 학생 링크도 새 내용으로(링크가 살아 있을 때만 — 2026-11-30 "만들면 늘 링크") */

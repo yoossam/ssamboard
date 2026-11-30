@@ -206,6 +206,8 @@ test('서버 코드가 브라우저 틀(PGlite)에서 그대로 돈다', async (
   assert.equal(r.samePrefix, true);
   // 수업자료 안 퀴즈는 같은 계획의 쌤보드 퀴즈 주소로, 수업자료는 만들면 학생 링크가 저절로(2026-11-30)
   assert.deepEqual(r.lessonQuiz, { quizUrl: true, linked: true });
+  // 영상 넣기: 영상 자리를 그 자리에서 채움(구성 수 그대로), 막힌 영상은 거절
+  assert.deepEqual(r.lessonVideo, { sections: 2, filled: { id: 'dQw4w9WgXcQ', start: 60, end: 150 }, title: '도입 영상', blocked: '이 영상은 주인이 다른 사이트에 넣기' });
   // 학생 명단을 AI 로 — 계획에 새 학생이 보이고, 되돌리면 앞 명단으로, 같으면 거절
   assert.deepEqual(r.studentsAi, {
     afterReplace: ['김민수', '이서연'],

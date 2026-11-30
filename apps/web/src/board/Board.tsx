@@ -229,6 +229,7 @@ function TopBar() {
   const phone = useIsPhone();
   const editMode = useApp((s) => s.editMode);
   const setEditMode = useApp((s) => s.setEditMode);
+  const boardKind = useApp((s) => s.boardKind);
   return (
     <header className="z-20 shrink-0 border-b bg-card">
       {/* 머리말은 얇게(2026-11-27 "로고 최소화, 화면 전체를 다 쓰게") — 이름·날짜는 작게, 단추는 오른쪽에 모은다 */}
@@ -251,6 +252,20 @@ function TopBar() {
           <Icon name="info" size={18} className="text-accent" />
           {!phone && '도움말'}
         </button>
+        {/* 수업 보관함(2026-11-30 선생님 "만든 수업자료를 저장했다 다시 불러오는 곳을 오른쪽 위에") — 수업 보드에서만 */}
+        {boardKind === 'class' && (
+          <button
+            type="button"
+            onClick={() => open({ kind: 'lessons' })}
+            aria-label="수업 보관함"
+            title="만든 수업자료 — 날짜별, 다시 보드에 놓기·복제"
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-ink hover:bg-tint"
+            data-lessons-button
+          >
+            <Icon name="archive" size={18} className="text-accent" />
+            {!phone && '수업 보관함'}
+          </button>
+        )}
         <ResultsButton />
         <IconButton icon="more" label="더보기" size={36} onClick={() => open({ kind: 'more' })} />
       </div>
@@ -456,6 +471,27 @@ function BlockTools({ block }: { block: BlockDto }) {
               <Icon name="modal" size={18} className="text-sub" />
               스티커로 접기(누르면 크게 보기)
             </button>
+            {/* 블록 지우기를 ⋯ 바로 아래에(2026-11-30 선생님 "블록 삭제를 찾기가 매우 어렵다" — 예전엔 ⋯ → 블록 편집 → 삭제). 내 메뉴 블록은 지울 수 없다 */}
+            {block.type !== 'menu' && (
+              <button
+                type="button"
+                className={`${row} text-danger hover:bg-dangertint`}
+                onClick={() => {
+                  close();
+                  if (!window.confirm(`「${block.title}」 블록을 지울까요?\n휴지통으로 가고, 30일 안에 되살릴 수 있어요.`)) return;
+                  void api
+                    .del(`/blocks/${block.id}`)
+                    .then(() => refresh('board', 'trash'))
+                    .then(
+                      () => useApp.getState().toast('휴지통으로 보냈어요(☰ 메뉴 → 휴지통에서 되살리기)'),
+                      (e) => useApp.getState().toast(errorMessage(e), 'error'),
+                    );
+                }}
+              >
+                <Icon name="trash" size={18} />
+                블록 지우기
+              </button>
+            )}
           </>
         )}
       />

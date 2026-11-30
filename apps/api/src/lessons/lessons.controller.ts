@@ -1,3 +1,4 @@
+import { checkYoutube } from '../youtube/youtube.service';
 import { join } from 'node:path';
 import { embeddedFontCss } from '../boards/view-frame';
 import { Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/common';
@@ -103,6 +104,13 @@ export class LessonsController {
   @Post(':id/unpublish')
   async unpublish(@Auth() ctx: AuthCtx, @Param('id') id: string): Promise<{ ok: true }> {
     await this.lessons.unpublish(ctx.user.id, uuid(id));
+    return { ok: true };
+  }
+
+  /** 영상 넣기(AI 없이 — 주소·구간·자리) */
+  @Post(':id/video')
+  async video(@Auth() ctx: AuthCtx, @Param('id') id: string, @Body() body: any): Promise<{ ok: true }> {
+    await this.lessons.setVideo(ctx.user.id, uuid(id), body ?? {}, (v) => checkYoutube(v));
     return { ok: true };
   }
 
