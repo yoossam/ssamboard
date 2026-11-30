@@ -29,6 +29,8 @@ import {
   parseDateTime,
   parseNumber,
   placeBlock,
+  nearestFree,
+  overlaps,
   readViewData,
   splitHeader,
   validateQuery,
@@ -296,6 +298,24 @@ describe('블록 배치', () => {
       w: 3,
       h: 4,
     });
+  });
+  it('모서리가 차 있으면 이미 놓인 블록을 밀지 않고 가장 가까운 빈 자리로', () => {
+    const p = placeBlock(board, { w: 3, h: 4 }, 'top-left');
+    assert.ok(!board.some((b) => overlaps(p, b)), JSON.stringify(p));
+    assert.deepEqual(p, { x: 0, y: 4, w: 3, h: 4 }); // 바로 아래(4칸)가 오른쪽(8칸)보다 가깝다
+  });
+  it('펼친 스티커가 옆 블록과 겹치면 옆 블록은 그대로, 펼친 쪽이 빈 자리로(서로 간섭하지 않게)', () => {
+    // 스티커(0,0) 를 8칸으로 펼치면 (4,0) 블록과 겹친다 → 옆 블록은 그대로, 가장 가까운 빈 자리(바로 아래)
+    const neighbor = { x: 4, y: 0, w: 4, h: 4 };
+    const p = nearestFree([neighbor], { x: 0, y: 0, w: 8, h: 4 });
+    assert.deepEqual(p, { x: 0, y: 4, w: 8, h: 4 });
+    assert.ok(!overlaps(p, neighbor));
+    // 비어 있으면 그 자리 그대로, 오른쪽 끝을 넘으면 안으로
+    assert.deepEqual(nearestFree(board, { x: 10, y: 2, w: 4, h: 2 }), { x: 10, y: 2, w: 4, h: 2 });
+    assert.deepEqual(nearestFree([], { x: 22, y: 0, w: 6, h: 2 }), { x: 18, y: 0, w: 6, h: 2 });
+    // 한 줄이 꽉 차면 아래 빈 줄로
+    const full = [{ x: 0, y: 0, w: 24, h: 4 }];
+    assert.deepEqual(nearestFree(full, { x: 3, y: 1, w: 4, h: 2 }), { x: 3, y: 4, w: 4, h: 2 });
   });
   it('기본 크기와 최소 크기는 격자 안에 들고, 최소가 기본보다 크지 않다', () => {
     for (const type of BLOCK_TYPES) {

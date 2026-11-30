@@ -22,6 +22,8 @@ import {
   isCollapsed,
   STICKER_SIZE,
   DEFAULT_BLOCK_SIZE,
+  nearestFree,
+  overlaps,
   paintOf,
   titlePaint,
   followUps,
@@ -70,6 +72,27 @@ const toItems = (blocks: BlockDto[]): Item[] =>
   });
 const samePos = (a: GridPos, b: GridPos) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
+/**
+ * 다른 블록을 밀지 않는 격자(preventCollision)는 크기를 키우다 옆 블록에 닿으면 가로·세로를 둘 다 되돌린다.
+ * 그래서 대각선으로 끌면 옆 블록 곁에서 전혀 커지지 않는다 — 닿은 쪽만 그 앞에서 멈추고 다른 쪽은 계속 바뀌게 한다(2026-11-30).
+ */
+class NoPushGrid extends GridLayout {
+  constructor(props: ConstructorParameters<typeof GridLayout>[0]) {
+    super(props);
+    const self = this as unknown as { state: { layout: Item[] }; onResize: (i: string, w: number, h: number, opts: { handle?: string }) => void };
+    const orig = self.onResize;
+    self.onResize = (i, w, h, opts) => {
+      const me = self.state.layout.find((l) => l.i === i);
+      if (me && (opts?.handle ?? 'se') === 'se') {
+        const hits = (cw: number, ch: number) => self.state.layout.some((o) => o.i !== i && overlaps({ x: me.x, y: me.y, w: cw, h: ch }, o));
+        while (w > me.w && hits(w, me.h)) w--;
+        while (h > me.h && hits(w, h)) h--;
+      }
+      orig(i, w, h, opts);
+    };
+  }
+}
+
 function patchBoard(update: (blocks: BlockDto[]) => BlockDto[]): void {
   queryClient.setQueryData<BoardDto>(boardKey(), (board) => board && { ...board, blocks: update(board.blocks) });
 }
@@ -86,7 +109,7 @@ export async function togglePin(block: BlockDto): Promise<void> {
 
 /**
  * 스티커로 접기·펼치기(모든 블록 — 2026-11-28). 접을 때 지금 크기를 기억해 두고 작게, 펼칠 때 그 크기로(지금 자리에서).
- * 펼친 크기가 오른쪽 끝을 넘으면 안으로 당긴다. 다른 블록과 겹치면 격자가 겹친 블록을 아래로 비킨다.
+ * 펼친 크기가 오른쪽 끝을 넘으면 안으로 당긴다. 다른 블록과 겹치면 다른 블록은 그대로 두고 이 블록이 가장 가까운 빈 자리로(2026-11-30).
  */
 export async function toggleCollapse(block: BlockDto): Promise<void> {
   const cur = block.layout_lg;
@@ -96,7 +119,8 @@ export async function toggleCollapse(block: BlockDto): Promise<void> {
   const sticker = block.config.sticker_layout as GridPos | undefined;
   const size = collapsing ? { w: sticker?.w ?? STICKER_SIZE.w, h: sticker?.h ?? STICKER_SIZE.h } : { w: was?.w ?? DEFAULT_BLOCK_SIZE[block.type].w, h: was?.h ?? DEFAULT_BLOCK_SIZE[block.type].h };
   const at = collapsing && sticker ? sticker : cur;
-  const layout_lg: GridPos = { x: Math.max(0, Math.min(at.x, GRID_COLS - size.w)), y: at.y, w: size.w, h: size.h };
+  const others = (queryClient.getQueryData<BoardDto>(boardKey())?.blocks ?? []).filter((b) => b.id !== block.id).map((b) => b.layout_lg);
+  const layout_lg: GridPos = nearestFree(others, { x: at.x, y: at.y, w: size.w, h: size.h });
   const config = collapsing ? { collapsed: true, expanded_layout: cur } : { collapsed: false, sticker_layout: cur };
   patchBoard((blocks) => blocks.map((b) => (b.id === block.id ? { ...b, layout_lg, config: { ...b.config, ...config } } : b)));
   try {
@@ -610,7 +634,7 @@ function DesktopBoard({ blocks }: { blocks: BlockDto[] }) {
   return (
     <div ref={ref} className="h-full">
       {size.width > 0 && (
-        <GridLayout
+        <NoPushGrid
           width={size.width}
           cols={GRID_COLS}
           rowHeight={rowHeight}
@@ -621,8 +645,11 @@ function DesktopBoard({ blocks }: { blocks: BlockDto[] }) {
           isResizable
           draggableHandle=".block-drag"
           draggableCancel=".no-drag"
-          // 놓은 자리 그대로(2026-11-28 선생님 "원하는 위치에 고정") — 위로 끌어 올려 빈칸을 메우지 않는다. 겹치면 밀린 블록만 아래로 비킨다.
+          // 놓은 자리 그대로(2026-11-28 선생님 "원하는 위치에 고정") — 위로 끌어 올려 빈칸을 메우지 않는다.
+          // 다른 블록은 밀지 않는다: 이미 놓인 자리로는 끌어 넣을 수 없고, 크기도 옆 블록 앞에서 멈춘다(2026-11-30 선생님 "서로 간섭되지 않게,
+          // 고정을 따로 누르지 않아도 자동 고정" [원인: 겹치면 격자가 밀린 블록을 아래로 비키게 해 붙여 둔 스티커가 저절로 움직임])
           compactType={null}
+          preventCollision
           onDragStop={markDrop}
           onResizeStop={markDrop}
           onLayoutChange={onLayoutChange}
@@ -632,7 +659,7 @@ function DesktopBoard({ blocks }: { blocks: BlockDto[] }) {
               {isCollapsed(b.config) ? <StickerCard block={b} /> : b.type === 'memo' ? <MemoCard block={b} /> : <BlockCard block={b} />}
             </div>
           ))}
-        </GridLayout>
+        </NoPushGrid>
       )}
     </div>
   );
