@@ -143,3 +143,22 @@ describe('수업자료 영상(2026-11-30)', () => {
     assert.deepEqual(['https://youtu.be/dQw4w9WgXcQ?t=5', 'https://www.youtube.com/shorts/dQw4w9WgXcQ', 'nope'].map(youtubeId), ['dQw4w9WgXcQ', 'dQw4w9WgXcQ', null]);
   });
 });
+
+describe('영상 자리(2026-11-30)', () => {
+  it('교사용엔 [영상 넣기] 안내, 학생용엔 빠짐', () => {
+    const c = checkLessonSpec({
+      title: 't',
+      goals: [],
+      sections: [
+        { kind: 'intro', title: '열기' },
+        { kind: 'video', title: '영상 보기', links: [{ title: '유튜브에서 찾기', url: 'https://www.youtube.com/results?search_query=x' }] },
+      ],
+    });
+    assert.ok(c.ok);
+    if (!c.ok) return;
+    const t = renderLessonHtml(c.spec, 'teacher');
+    const st = renderLessonHtml(c.spec, 'student');
+    assert.ok(t.includes('영상 자리예요') && t.includes('영상 보기'));
+    assert.ok(!st.includes('영상 보기') && !st.includes('youtube.com/results'));
+  });
+});

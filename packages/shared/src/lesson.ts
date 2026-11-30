@@ -298,6 +298,8 @@ footer{text-align:center;color:var(--sub);font-size:.8rem;margin-top:18px}
 export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', quizBase = '', fontCss = '', selfUrl?: string): string {
   const meta = [spec.subject, spec.grade, spec.unit, spec.lesson_no && `${spec.lesson_no}차시`, spec.minutes && `${spec.minutes}분`].filter(Boolean).join(' · ');
   const sec = spec.sections
+    // 영상 자리(아직 영상 없음)는 학생용에서 뺀다 — 찾기 링크·빈 칸이 학생에게 보이지 않게
+    .filter((s) => !(view === 'student' && s.kind === 'video' && !s.video))
     .map((s) => {
       const parts: string[] = [];
       if (s.body) parts.push(bodyHtml(s.body));
@@ -305,6 +307,9 @@ export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', 
       if (s.questions?.length)
         parts.push(`<ol class="qs">${s.questions.map((q) => `<li>${esc(q.q)}${view === 'teacher' && q.a ? `<span class="a">예시 답: ${esc(q.a)}</span>` : ''}</li>`).join('')}</ol>`);
       if (s.links?.length) parts.push(`<ul class="links">${s.links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title)}</a></li>`).join('')}</ul>`);
+      // 영상 자리(주소를 아직 못 받음) — 교사용에만 알림, 학생용은 찾기 링크도 숨김
+      if (s.kind === 'video' && !s.video && view === 'teacher')
+        parts.push('<div class="note">🎬 영상 자리예요 — 쌤보드 수업자료 창의 [영상 넣기]에 유튜브 주소와 구간을 넣으면 여기에 영상이 들어가요.</div>');
       if (s.video) {
         // 원하는 구간만(start·end), 개인정보 보호 모드 주소. 유튜브는 보낸 곳 주소가 없으면 재생을 거절해 이 틀만 보낸 곳을 알린다
         const v = s.video;

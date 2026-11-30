@@ -112,13 +112,18 @@ export function LessonBody({ block }: { block: BlockDto }) {
 function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
   const [i, setI] = useState(-1); // -1 = 표지(목표)
   const s = i >= 0 ? spec.sections[i] : null;
+  // 활동 타이머: 단계마다 정한 분을 거꾸로 센다. 저절로 돌지 않고 눌러야 시작·멈춤(2026-11-30 선생님 "시계가 왜 돌아가지")
   const [left, setLeft] = useState<number | null>(null);
-  useEffect(() => setLeft(s?.minutes ? s.minutes * 60 : null), [i]);
+  const [running, setRunning] = useState(false);
   useEffect(() => {
-    if (left === null || left <= 0) return;
+    setLeft(s?.minutes ? s.minutes * 60 : null);
+    setRunning(false);
+  }, [i]);
+  useEffect(() => {
+    if (!running || left === null || left <= 0) return;
     const t = setTimeout(() => setLeft((x) => (x === null ? null : x - 1)), 1000);
     return () => clearTimeout(t);
-  }, [left]);
+  }, [left, running]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === ' ') setI((x) => Math.min(spec.sections.length - 1, x + 1));
@@ -137,11 +142,12 @@ function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
         {left !== null && (
           <button
             type="button"
-            onClick={() => setLeft(s?.minutes ? s.minutes * 60 : null)}
-            className={`rounded-full px-4 py-1 text-2xl font-bold tabular-nums ${left <= 0 ? 'bg-danger text-white' : 'bg-card'}`}
-            title="눌러서 다시"
+            onClick={() => (left <= 0 ? (setLeft(s?.minutes ? s.minutes * 60 : null), setRunning(false)) : setRunning((r) => !r))}
+            className={`rounded-full px-4 py-1 text-2xl font-bold tabular-nums ${left <= 0 ? 'bg-danger text-white' : running ? 'bg-accent text-white' : 'bg-card'}`}
+            title={`활동 타이머(이 단계 ${s?.minutes ?? 0}분) — 눌러서 ${left <= 0 ? '처음으로' : running ? '멈춤' : '시작'}`}
+            data-stepper-timer
           >
-            ⏱ {left <= 0 ? '끝!' : mmss(left)}
+            ⏱ {left <= 0 ? '끝! 다시' : `${mmss(left)} ${running ? '❚❚' : '▶'}`}
           </button>
         )}
         <Button icon="close" onClick={onExit}>
@@ -171,6 +177,16 @@ function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
             </p>
             <h2 className="mt-1 text-[4vw] leading-tight font-bold">{s.title}</h2>
             {s.body && <p className="mt-[3vh] text-[2.6vw] leading-relaxed whitespace-pre-wrap">{s.body}</p>}
+            {s.kind === 'video' && !s.video && (
+              <div className="mt-[3vh] rounded-xl border-2 border-dashed border-line p-[2vw] text-[1.8vw] text-sub" data-video-hole>
+                🎬 영상 자리예요 — 수업자료 창의 <b className="text-ink">[영상 넣기]</b>에 유튜브 주소와 구간을 넣으면 여기에 나와요.
+                {s.links?.[0] && (
+                  <a className="ml-2 text-accent underline" href={s.links[0].url} target="_blank" rel="noopener noreferrer">
+                    유튜브에서 찾기 ↗
+                  </a>
+                )}
+              </div>
+            )}
             {s.video && (
               <div className="mt-[3vh] aspect-video max-h-[60vh] overflow-hidden rounded-xl bg-black">
                 <iframe
