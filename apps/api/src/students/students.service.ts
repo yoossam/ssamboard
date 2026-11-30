@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { parseStudents, studentKeys, STUDENT_MAX, type StudentDto } from '@jarvis/shared';
 import { bad } from '../common/http';
-import { Db } from '../db/db.service';
+import { Db, type Queryable } from '../db/db.service';
 
 /**
  * 학생 명단(2026-11-30). 퀴즈 명단 입장의 기준이고, 응답이 학생에 이어져 학생별 기록(평가 바탕)이 된다.
  * 명단을 고쳐 저장하면: 같은 이름은 그 줄을 그대로(기록 유지), 새 이름은 더하고, 빠진 이름은 지운 표시만(지난 기록은 남음).
- * 학생 이름은 AI(바깥 모델)로 보내지 않는다 — 이 서비스를 AI 도구에 잇지 않는다.
+ * AI 는 설정 → AI 기능의 '학생 명단'을 켠 때만 읽고(list_students) 바꾼다(set_students, 승인 — 2026-11-30 선생님 "학생 명단도 AI 가 쉽게").
  */
 @Injectable()
 export class StudentsService {
@@ -42,16 +42,26 @@ export class StudentsService {
     if ((text as string).length > 5000) bad('명단이 너무 깁니다.');
     const list = parseStudents(text as string);
     if (list.length >= STUDENT_MAX && (text as string).split(/\n/).filter((l) => l.trim()).length > STUDENT_MAX) bad(`학생은 ${STUDENT_MAX}명까지 넣을 수 있어요.`);
-    await this.db.tx(async (q) => {
-      const keys = studentKeys(list);
-      await q.query('update students set deleted_at = now(), updated_at = now() where user_id = $1 and deleted_at is null and not (name_key = any($2::text[]))', [userId, keys]);
-      for (const [i, s] of list.entries())
-        await q.query(
-          `insert into students(user_id, name, name_key, number) values ($1, $2, $3, $4)
-           on conflict (user_id, name_key) do update set name = excluded.name, number = excluded.number, deleted_at = null, updated_at = now()`,
-          [userId, s.name, keys[i], s.number],
-        );
-    });
+    await this.db.tx((q) => saveRoster(q, userId, list));
     return this.list(userId);
   }
+}
+
+/**
+ * 명단 통째로 바꾸기(화면 저장·AI set_students·되돌리기 공통): 같은 이름은 그 줄 그대로(기록 유지), 새 이름은 더하고, 빠진 이름은 지운 표시만.
+ */
+export async function saveRoster(q: Queryable, userId: string, list: { number: number | null; name: string }[]): Promise<void> {
+  const keys = studentKeys(list);
+  await q.query('update students set deleted_at = now(), updated_at = now() where user_id = $1 and deleted_at is null and not (name_key = any($2::text[]))', [userId, keys]);
+  for (const [i, s] of list.entries())
+    await q.query(
+      `insert into students(user_id, name, name_key, number) values ($1, $2, $3, $4)
+       on conflict (user_id, name_key) do update set name = excluded.name, number = excluded.number, deleted_at = null, updated_at = now()`,
+      [userId, s.name, keys[i], s.number],
+    );
+}
+
+/** 지금 명단(번호·이름) */
+export async function currentRoster(q: Queryable, userId: string): Promise<{ number: number | null; name: string }[]> {
+  return q.query('select number, name from students where user_id = $1 and deleted_at is null order by number nulls last, name', [userId]);
 }

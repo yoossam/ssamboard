@@ -473,6 +473,33 @@ export async function run() {
   const pairApplied = await cmds.apply(meRow, pairPlan.id);
   const pairLesson = (await db.query<any>('select spec, publish_token from lessons where id = $1', [pairApplied.touched?.find((t: any) => t.entity === 'lessons')?.id]))[0];
   const pairQuizTok = (await db.query<{ token: string }>('select token from quizzes where id = $1', [pairApplied.touched?.find((t: any) => t.entity === 'quizzes')?.id]))[0]?.token;
+  // 학생 명단을 AI 로(2026-11-30): 반 전체 넣기 → 한 명 더하기(새 1명) → 되돌리기, 같은 명단이면 거절
+  const roster = async () => (await db.query<{ name: string }>('select name from students where deleted_at is null order by number')).map((r) => r.name);
+  const stPlan = async (input: any) => {
+    const p = await cmds.prepare(meRow, 'set_students', input);
+    if (!p.ok) return p.error;
+    const plan = await cmds.propose(meRow.id, null, [p.step]);
+    await cmds.apply(meRow, plan.id);
+    return { id: plan.id, detail: p.step.detail };
+  };
+  await stPlan({
+    students: [
+      { number: 1, name: '김민수' },
+      { number: 2, name: '이서연' },
+    ],
+  });
+  const afterReplace = await roster();
+  const addRes: any = await stPlan({ mode: 'add', students: [{ number: 3, name: '박지후' }] });
+  const afterAdd = await roster();
+  await cmds.undo(meRow, addRes.id);
+  const afterUndo = await roster();
+  const same = await stPlan({
+    students: [
+      { number: 1, name: '김민수' },
+      { number: 2, name: '이서연' },
+    ],
+  });
+  out.studentsAi = { afterReplace, addDetail: addRes.detail, afterAdd, afterUndo, same };
   out.lessonQuiz = { quizUrl: pairLesson?.spec?.sections?.[1]?.quiz_url === `/q/${pairQuizTok}`, linked: !!pairLesson?.publish_token };
   out.quiz = {
     badQuiz: badQuiz.ok ? '' : badQuiz.error,

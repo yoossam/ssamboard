@@ -71,7 +71,12 @@ import {
   type DocStatus,
   checkApiSpec,
   type LessonSpec,
+  parseStudents,
+  studentKey,
+  STUDENT_MAX,
+  STUDENT_NAME_MAX,
 } from '@jarvis/shared';
+import { currentRoster, saveRoster } from '../students/students.service';
 import type { UserRow } from '../auth/auth.types';
 import { BoardsService } from '../boards/boards.service';
 import { bad, isUuid, notFound } from '../common/http';
@@ -96,7 +101,8 @@ export interface StoredStep {
   preview?: TablePreview;
 }
 
-type Entity = 'tasks' | 'events' | 'blocks' | 'data_tables' | 'notifications' | 'menu_items' | 'shares' | 'memories' | 'quizzes' | 'projects' | 'project_logs' | 'official_docs' | 'lessons';
+type Entity =
+  'tasks' | 'events' | 'blocks' | 'data_tables' | 'notifications' | 'menu_items' | 'shares' | 'memories' | 'quizzes' | 'projects' | 'project_logs' | 'official_docs' | 'lessons' | 'students';
 /** 되돌리기 SQL 에 표 이름으로 들어가는 값 — 기록은 가져오기 파일에서 올 수도 있어 이 목록만 받는다(2026-11-27 코덱스 검토). */
 const ENTITIES: readonly string[] = [
   'tasks',
@@ -112,6 +118,7 @@ const ENTITIES: readonly string[] = [
   'project_logs',
   'official_docs',
   'lessons',
+  'students',
 ];
 type Change =
   | { kind: 'created'; entity: Entity; id: string; label: string }
@@ -543,6 +550,39 @@ export class CommandsService {
             input: { ...(cur ? { id: cur.id } : {}), title, meta, ...(body ?? {}) },
             title: tool === 'create_lesson' ? '수업자료 만들기' : '수업자료 고치기',
             detail: `${title} · ${size}${tool === 'update_lesson' ? ' · 초안만(학생 링크는 그대로)' : ' · 수업 보드에 띄움'}`,
+          },
+        };
+      }
+      case 'set_students': {
+        // 학생 명단(2026-11-30 선생님 "학생 명단도 AI 가 쉽게") — 계획에 바뀔 명단 전체와 새·빠짐을 보이고 승인받는다
+        const mode = input.mode === 'add' || input.mode === 'remove' ? input.mode : 'replace';
+        const raw: any[] = Array.isArray(input.students) ? input.students.slice(0, 200) : [];
+        const given = parseStudents(raw.map((x) => `${Number.isInteger(x?.number) && x.number > 0 ? `${x.number} ` : ''}${text(x?.name, STUDENT_NAME_MAX)}`).join('\n'));
+        if (given.length === 0) return fail('students 에 이름이 없습니다. 번호와 성+이름만 뽑아 넣으세요.');
+        const cur = await currentRoster(this.db, uid);
+        const key = (x: { name: string }) => studentKey(x.name);
+        const final =
+          mode === 'replace'
+            ? given
+            : mode === 'add'
+              ? [...cur, ...given.filter((g) => !cur.some((c) => key(c) === key(g) && (g.number === null || c.number === g.number)))]
+              : cur.filter((c) => !given.some((g) => key(g) === key(c) && (g.number === null || g.number === c.number)));
+        if (final.length > STUDENT_MAX) return fail(`학생은 ${STUDENT_MAX}명까지입니다.`);
+        const added = final.filter((f) => !cur.some((c) => key(c) === key(f)));
+        const removed = cur.filter((c) => !final.some((f) => key(f) === key(c)));
+        if (added.length === 0 && removed.length === 0 && final.every((f) => cur.some((c) => key(c) === key(f) && c.number === f.number))) return fail('명단이 지금과 같습니다.');
+        const few = (l: { name: string }[]) =>
+          l
+            .slice(0, 6)
+            .map((x) => x.name)
+            .join(', ') + (l.length > 6 ? ` 외 ${l.length - 6}명` : '');
+        return {
+          ok: true,
+          step: {
+            tool,
+            input: { students: final },
+            title: '학생 명단 바꾸기',
+            detail: `명단 ${final.length}명${added.length ? ` · 새 ${added.length}명(${few(added)})` : ''}${removed.length ? ` · 빠짐 ${removed.length}명(${few(removed)} — 지난 기록은 남음)` : ''}`,
           },
         };
       }
@@ -1466,6 +1506,11 @@ export class CommandsService {
         } else await this.lessons.publish(uid, i.id, i.days, q);
         return [{ kind: 'updated', entity: 'lessons', id: i.id, label: `수업자료 "${before.title}"${step.tool === 'publish_lesson' ? ' 학생 링크' : ''}`, before }];
       }
+      case 'set_students': {
+        const before = await currentRoster(q, uid);
+        await saveRoster(q, uid, i.students);
+        return [{ kind: 'updated', entity: 'students', id: uid, label: `학생 명단(${i.students.length}명)`, before: { list: before } }];
+      }
       case 'create_api_connection': {
         const made = await this.connectors.createApiConnection(uid, i.name, i.spec, null, q);
         await this.notifications.notify(
@@ -1835,6 +1880,13 @@ export class CommandsService {
           if (change.kind === 'created') await q.query('delete from memories where id = $1 and user_id = $2', [change.id, uid]);
           else if (change.kind === 'deleted' && change.before)
             await q.query('insert into memories(id, user_id, text, created_at) values ($1, $2, $3, $4) on conflict (id) do nothing', [change.id, uid, change.before.text, change.before.created_at]);
+          continue;
+        }
+        // 학생 명단은 통째로 되돌린다 — 적용 뒤에 명단을 또 바꿨으면 건너뜀
+        if (change.entity === 'students') {
+          const later = await q.one('select 1 as hit from students where user_id = $1 and updated_at > (select applied_at from ai_commands where id = $2)', [uid, id]);
+          if (later) skipped.push(`${change.label}(적용 뒤에 명단을 다시 바꿈)`);
+          else await saveRoster(q, uid, ((change.kind === 'updated' ? change.before.list : null) ?? []) as { number: number | null; name: string }[]);
           continue;
         }
         if (change.entity === 'menu_items') {

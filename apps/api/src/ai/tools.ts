@@ -117,6 +117,11 @@ READ_TOOLS.push(
     input_schema: { type: 'object', properties: { id: { type: 'string' } } },
   },
   {
+    name: 'list_students',
+    description: '수업 보드의 학생 명단(번호·이름)과 학생마다 낸 퀴즈 수·평균(맞힌 비율 %). 명단 입장 퀴즈·평가 이야기에 쓴다. 학생 이름은 꼭 필요할 때만 말하고 다른 개인정보는 묻지 않는다.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'find_materials',
     description:
       '자료실(선생님이 업무·수업 보드에 끌어다 놓은 교과서·지도서·계획서·보고서·양식·활동지·사진 등)과 공문함 붙임에서 글로 찾는다. ' +
@@ -350,6 +355,21 @@ export const WRITE_TOOLS: LlmTool[] = [
       type: 'object',
       properties: { id: { type: 'string' }, summary: { type: 'string' }, status: { type: 'string', enum: ['new', 'read', 'doing', 'done'] }, deadline: { type: 'string' } },
       required: ['id'],
+    },
+  },
+  {
+    name: 'set_students',
+    description:
+      '학생 명단을 바꾸는 단계를 계획에 담는다(승인). mode replace(기본: 이 목록이 반 전체 — 빠진 학생은 명단에서 빠지고 지난 기록은 남음) · add(더하기) · remove(빼기). ' +
+      'students 는 [{number, name}] — 이름은 성+이름. 붙여 넣은 글·명렬표 파일·사진에서 번호와 이름만 뽑는다(생년월일·연락처·주소 등 다른 정보는 넣지 않는다). 60명까지.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['replace', 'add', 'remove'] },
+        students: { type: 'array', items: { type: 'object', properties: { number: { type: 'integer' }, name: { type: 'string' } }, required: ['name'], additionalProperties: false } },
+      },
+      required: ['students'],
+      additionalProperties: false,
     },
   },
   {
@@ -785,6 +805,8 @@ export const TOOL_LABEL: Record<string, string> = {
   publish_lesson: '수업자료 학생 링크',
   list_docs: '공문 확인',
   find_materials: '자료실 찾기',
+  list_students: '학생 명단 보기',
+  set_students: '학생 명단 바꾸기',
   read_material: '자료 읽기',
   list_api: 'API 연결 확인',
   call_api: 'API 부르기',
