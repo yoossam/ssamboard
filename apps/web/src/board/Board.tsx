@@ -5,6 +5,7 @@ import { NOTICE_PROMPT } from '../lib/prompts';
 import { QuickAddButton } from './quickadd';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import GridLayout from 'react-grid-layout';
+import { createPortal } from 'react-dom';
 import {
   blockBg,
   boardBg,
@@ -388,6 +389,7 @@ function TodayBar({ blocks }: { blocks: BlockDto[] }) {
         <Icon name="calendar" size={14} />
         이번 주
       </button>
+      <DeadlineChip tasks={tasks} onShowTasks={() => flashType('tasks', '할 일')} />
       {chips.map((c) => (
         <button
           key={c.label}
@@ -399,6 +401,103 @@ function TodayBar({ blocks }: { blocks: BlockDto[] }) {
         </button>
       ))}
     </div>
+  );
+}
+
+/** 오늘부터 며칠 남았나(사용자 시간대 날짜 기준, 지났으면 음수) */
+export function daysLeft(due: string, now = new Date()): number {
+  return Math.round((Date.parse(dayKey(due)) - Date.parse(dayKey(now))) / 86_400_000);
+}
+export const ddayLabel = (n: number) => (n < 0 ? `D+${-n}` : n === 0 ? 'D-day' : `D-${n}`);
+
+/**
+ * 마감 D-day — 위 줄에 늘 붙어 있는 단추(2026-11-30 선생님 "블록으로 크게 볼 필요 없다, 긴박한 것만 보이고 눌러야 나오게").
+ * 단추에는 가장 가까운(아직 안 지난) 마감 하나와 7일 안의 나머지 수, 누르면 마감 있는 할 일 전체가 D-day 순으로.
+ * 위 줄은 옆으로 스크롤되는 상자라 펼친 목록은 화면 위(포털)에 띄운다 — 상자 안에 두면 잘린다.
+ */
+function DeadlineChip({ tasks, onShowTasks }: { tasks: { id: string; title: string; status: string; due_at: string | null }[]; onShowTasks: () => void }) {
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!at) return;
+    const away = (e: PointerEvent) => !pop.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node) && setAt(null);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setAt(null);
+    const shut = () => setAt(null);
+    window.addEventListener('pointerdown', away);
+    window.addEventListener('keydown', esc);
+    window.addEventListener('resize', shut);
+    return () => {
+      window.removeEventListener('pointerdown', away);
+      window.removeEventListener('keydown', esc);
+      window.removeEventListener('resize', shut);
+    };
+  }, [at]);
+  const now = new Date();
+  const list = tasks
+    .filter((t) => t.status === 'open' && t.due_at)
+    .map((t) => ({ ...t, n: daysLeft(t.due_at!, now) }))
+    .sort((a, b) => Date.parse(a.due_at!) - Date.parse(b.due_at!));
+  const next = list.find((t) => t.n >= 0);
+  const soonMore = list.filter((t) => t.n >= 0 && t.n <= 7 && t !== next).length;
+  const urgent = next !== undefined && next.n <= 1;
+  const toggle = () => {
+    if (at) return setAt(null);
+    const r = btn.current!.getBoundingClientRect();
+    setAt({ left: Math.max(8, Math.min(r.left, window.innerWidth - 328)), top: r.bottom + 6 });
+  };
+  return (
+    <>
+      <button
+        ref={btn}
+        type="button"
+        data-deadline-chip
+        aria-expanded={!!at}
+        onClick={toggle}
+        title="마감 있는 할 일을 D-day 순으로"
+        className={`flex h-8 max-w-72 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap transition hover:bg-tint ${urgent ? 'border-danger/50 text-danger' : ''}`}
+      >
+        <Icon name="clock" size={14} />
+        {next ? (
+          <>
+            <b className="tabular-nums">{ddayLabel(next.n)}</b>
+            <span className="truncate">{next.title}</span>
+            {soonMore > 0 && <span className="text-sub">외 {soonMore}</span>}
+          </>
+        ) : (
+          <span className="text-sub">마감 없음</span>
+        )}
+      </button>
+      {at &&
+        createPortal(
+          <div ref={pop} role="dialog" aria-label="마감 D-day" data-deadline-pop style={{ left: at.left, top: at.top }} className="anim-fade fixed z-50 w-80 rounded-2xl border bg-card p-2 shadow-xl">
+            <p className="px-1.5 pb-1.5 text-xs text-sub">마감 D-day · 가까운 순</p>
+            {list.length === 0 ? (
+              <p className="px-1.5 py-3 text-sm text-sub">마감이 있는 할 일이 없습니다</p>
+            ) : (
+              <ul className="max-h-80 overflow-y-auto">
+                {list.map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAt(null);
+                        onShowTasks();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-1.5 py-1.5 text-left text-sm hover:bg-tint"
+                    >
+                      <span className={`w-12 shrink-0 text-right text-xs font-bold tabular-nums ${t.n < 0 ? 'text-danger' : t.n <= 7 ? 'text-accent' : 'text-sub'}`}>{ddayLabel(t.n)}</span>
+                      <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                      <span className="shrink-0 text-xs text-sub tabular-nums">{t.due_at!.length >= 10 ? dayKey(t.due_at!).slice(5).replace('-', '/') : ''}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 

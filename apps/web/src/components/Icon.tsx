@@ -6,6 +6,7 @@ const PATHS: Record<string, (string | { rect: [number, number, number, number, n
   menu: ['M4 7h16M4 12h16M4 17h16'],
   more: ['M5 12h.01M12 12h.01M19 12h.01'],
   calendar: [{ rect: [4, 5, 16, 15, 2] }, 'M8 3v4M16 3v4M4 10h16'],
+  clock: ['M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2'],
   tasks: [{ rect: [4, 4, 16, 16, 3] }, 'M8 12l3 3 5-6'],
   bell: ['M6 16v-5a6 6 0 1112 0v5l2 2H4l2-2zM10 20a2 2 0 004 0'],
   table: [{ rect: [4, 5, 16, 14, 2] }, 'M4 10h16M10 5v14'],
