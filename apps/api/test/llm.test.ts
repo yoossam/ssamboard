@@ -203,6 +203,30 @@ describe('GPT(Responses API) 연결', () => {
     assert.deepEqual(body.tools[0], { type: 'function', name: 'get_weather', description: 'd', parameters: { type: 'object', properties: {} }, strict: false });
     assert.deepEqual(body.input, [{ role: 'user', content: '안녕' }]);
   });
+  it('클로드 요청 모양: 시스템 지시에 캐시 자리 + 대화 끝 자동 캐시(도구를 도는 동안 앞 단계를 다시 제값으로 내지 않게)', async () => {
+    const seen: any[] = [];
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: any) => {
+      seen.push({ url, init });
+      return new Response(TOOL_STREAM + '\n\n', { status: 200 });
+    }) as typeof fetch;
+    try {
+      await new AnthropicAdapter().stream({
+        apiKey: 'sk-ant-test',
+        model: 'claude-opus-5-5',
+        system: '규칙',
+        systemTail: '지금 시각',
+        messages: [{ role: 'user', content: '안녕' }],
+        tools: [{ name: 'get_weather', description: 'd', input_schema: { type: 'object', properties: {} } }],
+      });
+    } finally {
+      globalThis.fetch = orig;
+    }
+    const body = JSON.parse(seen[0].init.body);
+    assert.deepEqual(body.cache_control, { type: 'ephemeral' });
+    assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral' });
+    assert.equal(body.system[1].cache_control, undefined); // 매번 바뀌는 시각에는 캐시 자리를 두지 않는다
+  });
   it('GPT 모델 값도 비용에 들어간다', () => {
     assert.equal(costUsd('gpt-6.2-sol', { input_tokens: 1_000_000, output_tokens: 100_000 }), 3);
   });

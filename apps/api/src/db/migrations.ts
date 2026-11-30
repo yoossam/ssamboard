@@ -661,4 +661,15 @@ alter table quiz_responses add column student_id uuid references students(id) on
 create unique index quiz_responses_student on quiz_responses(quiz_id, student_id) where student_id is not null;
 `,
   },
+  {
+    // AI 대화를 업무·수업 보드로 나눈다(2026-11-30 선생님 "업무와 수업의 클로드 세션을 구분 — 섞이니 일이 섞여서 불편").
+    // 지난 대화는 수업 보드 계획이 나온 대화만 수업으로, 나머지는 업무로.
+    name: '023_conversation_board',
+    sql: /* sql */ `
+alter table conversations add column board_kind text not null default 'work' check (board_kind in ('work', 'class'));
+update conversations c set board_kind = 'class'
+ where exists (select 1 from messages m join ai_commands a on a.message_id = m.id where m.conversation_id = c.id and a.board_kind = 'class');
+create index conversations_user_board on conversations(user_id, board_kind, updated_at);
+`,
+  },
 ];

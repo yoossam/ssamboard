@@ -1,3 +1,4 @@
+import { cleanParams } from '../../api/src/db/clean';
 /*
  * 구글 드라이브 트랙의 데이터베이스 — PGlite(브라우저 안에서 도는 PostgreSQL).
  * 서버 판과 같은 마이그레이션(apps/api/src/db/migrations.ts)과 같은 SQL 을 그대로 쓴다.
@@ -16,10 +17,10 @@ type Runner = Pick<PGlite, 'query'> | Pick<Transaction, 'query'>;
 function wrap(runner: Runner): Queryable {
   return {
     async query(sql, params = []) {
-      return (await runner.query<any>(sql, params as any[])).rows;
+      return (await runner.query<any>(sql, cleanParams(params) as any[])).rows;
     },
     async one(sql, params = []) {
-      return (await runner.query<any>(sql, params as any[])).rows[0] ?? null;
+      return (await runner.query<any>(sql, cleanParams(params) as any[])).rows[0] ?? null;
     },
   };
 }

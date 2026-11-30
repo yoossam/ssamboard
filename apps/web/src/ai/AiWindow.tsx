@@ -1,3 +1,4 @@
+import { bigFilesToRefs, TOO_BIG_TO_ATTACH } from '../board/refs';
 import { VoiceButton } from './Voice';
 import { openCreatedQuiz } from '../board/quiz';
 import { openCreatedLesson } from '../board/lesson';
@@ -161,21 +162,27 @@ interface AiState {
 }
 
 let seq = 0;
-/** 마지막 대화 — 새로 고쳐도 이어 연다 */
-const LAST_KEY = 'ssamboard.ai.conversation';
+/** 마지막 대화 — 새로 고쳐도 이어 연다. 보드(업무·수업)마다 따로(2026-11-30 "업무와 수업의 클로드 세션을 구분") */
+const lastKey = (kind = useApp.getState().boardKind) => `ssamboard.ai.conversation.${kind}`;
 const remember = (id: string | undefined) => {
   try {
-    if (id) localStorage.setItem(LAST_KEY, id);
-    else localStorage.removeItem(LAST_KEY);
+    if (id) localStorage.setItem(lastKey(), id);
+    else localStorage.removeItem(lastKey());
   } catch {
     /* 저장소를 못 쓰면 이 탭에서만 */
   }
 };
-/** 로그아웃 때 — 다음 사람이 이어 열지 않게 */
-export const forgetLastConversation = () => remember(undefined);
+/** 로그아웃 때 — 다음 사람이 이어 열지 않게(두 보드 모두, 옛 열쇠도) */
+export const forgetLastConversation = () => {
+  try {
+    for (const k of [lastKey('work'), lastKey('class'), 'ssamboard.ai.conversation']) localStorage.removeItem(k);
+  } catch {
+    /* 무시 */
+  }
+};
 export const lastConversation = (): string | null => {
   try {
-    return localStorage.getItem(LAST_KEY);
+    return localStorage.getItem(lastKey());
   } catch {
     return null;
   }
@@ -736,7 +743,14 @@ function Composer({ blocks }: { blocks: BlockDto[] }) {
   const attach = async (all: File[]) => {
     if (all.length === 0) return;
     setImageError('');
-    const { images: pics, others } = splitFiles(all);
+    const { images: pics, others: allOthers } = splitFiles(all);
+    // 큰 파일은 자료실로(AI 는 필요한 쪽만 읽음), 나머지만 바로 붙인다
+    const big = allOthers.filter((f) => f.size > TOO_BIG_TO_ATTACH);
+    const others = allOthers.filter((f) => f.size <= TOO_BIG_TO_ATTACH);
+    if (big.length) {
+      const ref = await bigFilesToRefs(big);
+      if (ref) setText((t) => `${ref}${t}`);
+    }
     const notes: string[] = [];
     const roomImg = MAX_IMAGES - images.length;
     const roomFile = MAX_FILES - files.length;
@@ -1065,3 +1079,17 @@ export function AiWindow() {
     </div>
   );
 }
+
+/**
+ * 보드를 바꾸면 AI 창도 그 보드의 대화로(2026-11-30). 받던 답은 화면에서만 끊고(서버 작업은 계속), 돌아오면 이어 붙는다(load → attach).
+ */
+let shownKind = useApp.getState().boardKind;
+useApp.subscribe((st) => {
+  if (st.boardKind === shownKind) return;
+  shownKind = st.boardKind;
+  const ai = useAi.getState();
+  ai.abort?.abort();
+  useAi.setState({ messages: [], conversationId: undefined, busy: false, abort: null, jobId: null });
+  const last = lastConversation();
+  if (last && st.aiOpen) void useAi.getState().load(last);
+});

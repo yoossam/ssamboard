@@ -174,6 +174,9 @@ export class AnthropicAdapter implements LlmAdapter {
         system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }, ...(req.systemTail ? [{ type: 'text', text: req.systemTail }] : [])],
         messages: req.messages,
         ...(req.tools?.length ? { tools: req.tools } : {}),
+        // 대화 끝(도구 결과까지)에도 캐시 자리를 둔다 — 도구를 여러 번 도는 동안 앞 단계 대화·첨부 PDF 를 매번 제값으로
+        // 다시 내던 것을 캐시 값(1/20)으로(2026-11-30 [원인: 캐시 자리가 시스템 지시에만 있어 llm_runs 에서 입력의 31%가 캐시 밖])
+        cache_control: { type: 'ephemeral' },
         stream: true,
       },
       req.signal,

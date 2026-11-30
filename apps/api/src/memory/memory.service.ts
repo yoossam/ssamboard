@@ -1,3 +1,4 @@
+import { boardKind } from '../common/board-context';
 import { Injectable } from '@nestjs/common';
 import { maskPii, MEMORY_MAX, MEMORY_TEXT_MAX, type ConversationDto, type ConversationMessageDto, type MemoryDto } from '@jarvis/shared';
 import { bad, notFound } from '../common/http';
@@ -57,12 +58,13 @@ export class MemoryService {
     ].join('\n');
   }
 
-  conversations(userId: string): Promise<ConversationDto[]> {
+  /** 지금 보드(업무·수업)의 대화만 — 보드마다 대화가 따로(2026-11-30) */
+  conversations(userId: string, kind: 'work' | 'class' = boardKind()): Promise<ConversationDto[]> {
     return this.db.query<ConversationDto>(
       `select c.id, coalesce(nullif(c.title, ''), '대화') as title, c.updated_at, (c.summary <> '') as summarized
-         from conversations c where c.user_id = $1 and exists (select 1 from messages m where m.conversation_id = c.id)
+         from conversations c where c.user_id = $1 and c.board_kind = $2 and exists (select 1 from messages m where m.conversation_id = c.id)
         order by c.updated_at desc limit 30`,
-      [userId],
+      [userId, kind],
     );
   }
 

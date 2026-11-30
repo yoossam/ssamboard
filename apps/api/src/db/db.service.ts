@@ -2,6 +2,8 @@ import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { Pool } from 'pg';
 import { config } from '../config';
 import { MIGRATIONS } from './migrations';
+import { cleanParams } from './clean';
+export { cleanParams };
 
 export interface Queryable {
   query<T = any>(sql: string, params?: unknown[]): Promise<T[]>;
@@ -13,10 +15,10 @@ type Runner = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>
 function wrap(runner: Runner): Queryable {
   return {
     async query(sql, params = []) {
-      return (await runner.query(sql, params as any[])).rows;
+      return (await runner.query(sql, cleanParams(params) as any[])).rows;
     },
     async one(sql, params = []) {
-      return (await runner.query(sql, params as any[])).rows[0] ?? null;
+      return (await runner.query(sql, cleanParams(params) as any[])).rows[0] ?? null;
     },
   };
 }

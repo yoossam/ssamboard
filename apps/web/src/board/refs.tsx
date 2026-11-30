@@ -27,7 +27,7 @@ const mb = (n: number) => (n >= 1024 * 1024 * 1024 ? `${Math.round(n / 1024 / 10
  * 파일 하나 올리기. 서버판의 큰 파일은 20MB 조각으로 나눠 올린다(앞단 Cloudflare 가 요청 하나를 100MB 까지만 받는다 — 교과서 PDF 150MB+).
  * 드라이브판(브라우저 안)과 작은 파일은 한 번에.
  */
-async function uploadOne(f: File, progress: (pct: number) => void): Promise<RefDto> {
+export async function uploadOne(f: File, progress: (pct: number) => void): Promise<RefDto> {
   if (LOCAL_TRACK || f.size <= REF_CHUNK_BYTES) {
     const form = new FormData();
     form.append('file', f, f.name);
@@ -360,4 +360,26 @@ export function RefsPanel() {
       </div>
     </Sheet>
   );
+}
+
+/** AI 창에 바로 붙이기엔 큰 파일(10MB 넘음) */
+export const TOO_BIG_TO_ATTACH = 10 * 1024 * 1024;
+/**
+ * AI 창에 놓은 큰 파일(교과서 PDF 등)은 자료실에 넣고, AI 가 필요한 쪽만 찾아 읽게 요청 글에 자료 주소를 붙인다
+ * (2026-11-30 선생님 "PDF 첨부하면 자꾸 에러" — 10MB 넘는 PDF 는 AI 창에 붙일 수 없었다).
+ */
+export async function bigFilesToRefs(files: File[]): Promise<string> {
+  const { toast } = useApp.getState();
+  const lines: string[] = [];
+  for (const f of files) {
+    toast(`${f.name}: 커서 자료실에 넣고 AI 가 필요한 쪽만 읽게 할게요…`);
+    try {
+      const r = await uploadOne(f, (pct) => pct < 100 && f.size > REF_CHUNK_BYTES && toast(`${f.name} 올리는 중… ${pct}%`));
+      lines.push(`자료실의 「${r.name}」(id: ref:${r.id})`);
+    } catch (e) {
+      toast(`${f.name}: ${errorMessage(e)}`, 'error');
+    }
+  }
+  await reload();
+  return lines.length ? `${lines.join(', ')} 자료를 보고 ` : '';
 }

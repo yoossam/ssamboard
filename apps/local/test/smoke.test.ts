@@ -204,6 +204,7 @@ test('서버 코드가 브라우저 틀(PGlite)에서 그대로 돈다', async (
   assert.equal(r.fileEdit.sawGrid, true);
   // AI 한 요청 안의 단계들은 시스템 지시·시각·도구가 똑같다(긴 작업 도중 분이 바뀌어도 — 생각 기록 묶임 400 방지)
   assert.equal(r.samePrefix, true);
+  assert.deepEqual(r.convSplit, { newInClass: true, workList: true, classList: true });
   // 수업자료 안 퀴즈는 같은 계획의 쌤보드 퀴즈 주소로, 수업자료는 만들면 학생 링크가 저절로(2026-11-30)
   assert.deepEqual(r.lessonQuiz, { quizUrl: true, linked: true });
   // 영상 넣기: 영상 자리를 그 자리에서 채움(구성 수 그대로), 막힌 영상은 거절

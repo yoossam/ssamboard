@@ -1,4 +1,4 @@
-import { RefDropZone } from './refs';
+import { bigFilesToRefs, RefDropZone, TOO_BIG_TO_ATTACH } from './refs';
 import { useSuggestions } from '../panels/Auto';
 import { VoiceButton } from '../ai/Voice';
 import { NOTICE_PROMPT } from '../lib/prompts';
@@ -902,13 +902,17 @@ function AiBar() {
   const sendImages = async (all: File[], prompt?: string) => {
     if (all.length === 0) return;
     // 못 읽는 파일(옛 한글 HWP 등)은 빼고 알려 주고, 읽은 것만 넘긴다.
-    const { images: pics, others } = splitFiles(all);
+    const { images: pics, others: allOthers } = splitFiles(all);
+    // 큰 파일(교과서 PDF 등)은 자료실로 — AI 가 필요한 쪽만 찾아 읽는다(2026-11-30)
+    const big = allOthers.filter((f) => f.size > TOO_BIG_TO_ATTACH);
+    const others = allOthers.filter((f) => f.size <= TOO_BIG_TO_ATTACH);
+    const refNote = big.length ? await bigFilesToRefs(big) : '';
     const [images, files] = await Promise.all([Promise.allSettled(pics.slice(0, MAX_IMAGES).map(shrinkImage)), Promise.allSettled(others.slice(0, MAX_FILES).map(readAttachedFile))]);
     const okImages = images.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
     const okFiles = files.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
     for (const r of [...images, ...files]) if (r.status === 'rejected') useApp.getState().toast(errorMessage(r.reason), 'error');
-    if (okImages.length + okFiles.length === 0) return;
-    openAi(prompt ?? (text.trim() || undefined), undefined, okImages, okFiles);
+    if (okImages.length + okFiles.length === 0 && !refNote) return;
+    openAi(refNote + (prompt ?? text.trim()) || undefined, undefined, okImages, okFiles);
     setText('');
   };
 

@@ -815,6 +815,15 @@ export async function run() {
     systemHasMemory: last.system.includes('학부모 문자는 존댓말로'),
     tailHasNow: /지금은 .*입니다/.test(last.systemTail ?? '') && !last.system.includes('UTC+'),
   };
+  // 업무·수업 대화는 따로(2026-11-30): 업무 대화 번호를 수업 보드에서 보내도 이어 가지 않고 새 대화, 목록도 보드마다
+  let classConv: string | undefined;
+  await runWithBoard('class', () => aiSvc.run(meRow, { text: '수업 질문', conversation_id: convId }, (e: any) => e.type === 'done' && (classConv = e.conversation_id)));
+  const listOf = (kind: 'work' | 'class') => runWithBoard(kind, () => memSvc.conversations(meRow.id)).then((l: any[]) => l.map((c) => c.id));
+  out.convSplit = {
+    newInClass: !!classConv && classConv !== convId,
+    workList: (await listOf('work')).includes(convId!) && !(await listOf('work')).includes(classConv!),
+    classList: (await listOf('class')).includes(classConv!),
+  };
   // 파일 고치기: 엑셀을 붙이면 file_id 와 칸 주소로 보이고, edit_file 계획 → 승인 → 고친 파일 내려받기
   const ExcelJS = (await import('exceljs')).default;
   const wbIn = new ExcelJS.Workbook();

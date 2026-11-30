@@ -228,7 +228,7 @@ export class AiService {
 
     const ctx = await this.llm.context(user);
     const allowed = allowedTools(readAutoPrefs(user.auto_prefs).disabled);
-    const conversationId = await this.conversation(user.id, req.conversation_id, typed);
+    const conversationId = await this.conversation(user.id, req.conversation_id, typed, kind);
     // 작업 보관소가 이 대화를 알게(새로 고친 화면이 이어 붙을 때)
     emit({ type: 'conversation', id: conversationId });
     // 요약해 둔 앞부분 뒤의 최근 10개만 보낸다(앞부분은 <conversation_summary>)
@@ -452,12 +452,13 @@ export class AiService {
       ]);
   }
 
-  private async conversation(userId: string, id?: string, firstText = ''): Promise<string> {
+  /** 대화는 보드(업무·수업)마다 따로 — 다른 보드의 대화를 이어 가지 않고 새로 연다(2026-11-30) */
+  private async conversation(userId: string, id?: string, firstText = '', kind: BoardKind = boardKind()): Promise<string> {
     if (isUuid(id)) {
-      const found = await this.db.one<{ id: string }>('select id from conversations where id = $1 and user_id = $2', [id, userId]);
+      const found = await this.db.one<{ id: string }>('select id from conversations where id = $1 and user_id = $2 and board_kind = $3', [id, userId, kind]);
       if (found) return found.id;
     }
-    return (await this.db.one<{ id: string }>('insert into conversations(user_id, title) values ($1, $2) returning id', [userId, maskPii(firstText).slice(0, 60)]))!.id;
+    return (await this.db.one<{ id: string }>('insert into conversations(user_id, title, board_kind) values ($1, $2, $3) returning id', [userId, maskPii(firstText).slice(0, 60), kind]))!.id;
   }
 
   /** 선택한 블록을 컨텍스트로 넣는다. "LLM에 보내지 않음" 표는 이름만 넣는다. */
