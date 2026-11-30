@@ -9,6 +9,7 @@
 import { config } from '../config';
 import { decrypt } from '../common/crypto';
 import { Db } from '../db/db.service';
+import { youtubeId } from '@jarvis/shared';
 
 export interface YoutubeHit {
   id: string;
@@ -47,6 +48,19 @@ export async function checkYoutube(id: string, f: typeof fetch = fetch): Promise
   } finally {
     clearTimeout(t);
   }
+}
+
+/**
+ * 웹 검색 결과 주소에서 유튜브 영상만 골라(중복 빼고) 유튜브 확인(oEmbed)을 통과한 것만 후보로 — 열쇠가 없을 때(2026-11-30).
+ * 주소는 검색 결과에서만 온다(AI 가 지어낸 주소는 들어올 길이 없다). 길이·올린 날은 모른다.
+ */
+export async function youtubeFromSearch(results: { url: string }[], max = 5, f: typeof fetch = fetch): Promise<YoutubeHit[]> {
+  const ids = [...new Set(results.map((r) => youtubeId(r.url)).filter((v): v is string => !!v))].slice(0, 10);
+  const checks = await Promise.all(ids.map((id) => checkYoutube(id, f)));
+  return checks
+    .filter((c): c is Extract<YoutubeCheck, { kind: 'ok' }> => c.kind === 'ok')
+    .slice(0, max)
+    .map((c) => ({ id: c.id, url: `https://www.youtube.com/watch?v=${c.id}`, title: c.title, channel: c.channel, seconds: null, length: '', published: '', description: '' }));
 }
 
 /** ISO 8601 길이(PT1H2M3S) → 초 */

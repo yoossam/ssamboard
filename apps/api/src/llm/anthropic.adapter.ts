@@ -187,6 +187,51 @@ export class AnthropicAdapter implements LlmAdapter {
     return acc.result();
   }
 
+  /**
+   * 웹 검색(Claude 서버 도구 web_search_20250305) 한 번 — 검색 결과의 주소·제목만 돌려준다(모델이 쓴 글은 쓰지 않는다:
+   * 주소를 지어낼 수 없게). 유튜브 열쇠가 없을 때 수업 영상 후보를 찾는 데 쓴다(2026-11-30). 검색 한 번 $0.01 + 토큰.
+   */
+  async webSearch(req: {
+    apiKey: string;
+    model: string;
+    prompt: string;
+    allowedDomains?: string[];
+    maxUses?: number;
+    country?: string;
+    timezone?: string;
+  }): Promise<{ results: { url: string; title: string }[]; searches: number; usage: LlmUsage }> {
+    const res = await this.post(req.apiKey, {
+      model: req.model,
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: req.prompt }],
+      tools: [
+        {
+          type: 'web_search_20250305',
+          name: 'web_search',
+          max_uses: req.maxUses ?? 2,
+          ...(req.allowedDomains?.length ? { allowed_domains: req.allowedDomains } : {}),
+          ...(req.country || req.timezone ? { user_location: { type: 'approximate', ...(req.country ? { country: req.country } : {}), ...(req.timezone ? { timezone: req.timezone } : {}) } } : {}),
+        },
+      ],
+    });
+    const body: any = await res.json();
+    const results = (Array.isArray(body?.content) ? body.content : [])
+      .filter((b: any) => b?.type === 'web_search_tool_result' && Array.isArray(b.content))
+      .flatMap((b: any) => b.content)
+      .filter((r: any) => r?.type === 'web_search_result' && typeof r.url === 'string')
+      .map((r: any) => ({ url: String(r.url), title: String(r.title ?? '') }));
+    return {
+      results,
+      searches: Number(body?.usage?.server_tool_use?.web_search_requests ?? 0),
+      usage: {
+        input_tokens: body?.usage?.input_tokens ?? 0,
+        output_tokens: body?.usage?.output_tokens ?? 0,
+        cache_read_tokens: body?.usage?.cache_read_input_tokens ?? 0,
+        cache_write_tokens: body?.usage?.cache_creation_input_tokens ?? 0,
+      },
+    };
+  }
+
   async json<T>(req: LlmJsonRequest): Promise<{ data: T; usage: LlmUsage }> {
     const res = await this.post(req.apiKey, {
       model: req.model,

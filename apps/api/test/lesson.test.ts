@@ -18,6 +18,18 @@ describe('수업자료 틀 방식', () => {
     assert.equal(checkLessonSpec({ title: 'x', goals: [], sections: [] }).ok, false);
     assert.equal(checkLessonSpec({ title: 'x', goals: [], sections: [{ kind: 'material', title: 'a', links: [{ url: 'javascript:alert(1)' }] }] }).ok, false);
   });
+  it('왼쪽 수업 과정 메뉴 + 오른쪽 내용 — 단계마다 메뉴 하나·내용 칸 하나, 스크립트 없이 #표시로 고른다(2026-11-30)', () => {
+    const c = checkLessonSpec(spec);
+    assert.ok(c.ok);
+    if (!c.ok) return;
+    const t = renderLessonHtml(c.spec, 'teacher');
+    const n = c.spec.sections.length + 1; // 시작(목표) + 단계들
+    assert.equal((t.match(/<nav aria-label="수업 과정">/g) ?? []).length, 1);
+    assert.equal((t.match(/class="pane" id="s\d+"/g) ?? []).length, n);
+    for (let k = 0; k < n; k++) assert.ok(t.includes(`href="#s${k}"`) && t.includes(`id="s${k}"`), `s${k}`);
+    assert.ok(!/<script/i.test(t));
+    assert.ok(t.includes('.pane:target{display:block}'));
+  });
   it('글자는 escape, 학생용은 정답·교사 메모를 뺀다, 퀴즈는 QR', () => {
     const c = checkLessonSpec(spec);
     assert.ok(c.ok);

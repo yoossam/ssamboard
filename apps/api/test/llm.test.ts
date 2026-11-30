@@ -227,6 +227,36 @@ describe('GPT(Responses API) 연결', () => {
     assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral' });
     assert.equal(body.system[1].cache_control, undefined); // 매번 바뀌는 시각에는 캐시 자리를 두지 않는다
   });
+  it('웹 검색: 서버 도구 모양(유튜브만·2번까지·한국)과 결과는 검색 결과 주소에서만', async () => {
+    const seen: any[] = [];
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: any) => {
+      seen.push({ url, init });
+      return new Response(
+        JSON.stringify({
+          content: [
+            { type: 'text', text: '찾아볼게요 https://www.youtube.com/watch?v=MADEUP00000' },
+            { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: { query: '자석' } },
+            { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [{ type: 'web_search_result', url: 'https://www.youtube.com/watch?v=AAAAAAAAAAA', title: '자석', encrypted_content: 'x' }] },
+            { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_2', content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' } },
+          ],
+          usage: { input_tokens: 900, output_tokens: 40, server_tool_use: { web_search_requests: 1 } },
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    let out;
+    try {
+      out = await new AnthropicAdapter().webSearch({ apiKey: 'sk-ant-test', model: 'claude-haiku-5-5', prompt: '자석', allowedDomains: ['youtube.com'], maxUses: 2, country: 'KR', timezone: 'Asia/Seoul' });
+    } finally {
+      globalThis.fetch = orig;
+    }
+    const body = JSON.parse(seen[0].init.body);
+    assert.deepEqual(body.tools, [{ type: 'web_search_20250305', name: 'web_search', max_uses: 2, allowed_domains: ['youtube.com'], user_location: { type: 'approximate', country: 'KR', timezone: 'Asia/Seoul' } }]);
+    assert.deepEqual(out.results, [{ url: 'https://www.youtube.com/watch?v=AAAAAAAAAAA', title: '자석' }]); // 모델이 글에 쓴 주소(MADEUP)는 들어오지 않는다
+    assert.equal(out.searches, 1);
+    assert.equal(out.usage.input_tokens, 900);
+  });
   it('GPT 모델 값도 비용에 들어간다', () => {
     assert.equal(costUsd('gpt-6.2-sol', { input_tokens: 1_000_000, output_tokens: 100_000 }), 3);
   });

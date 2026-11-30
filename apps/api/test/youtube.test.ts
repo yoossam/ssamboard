@@ -68,3 +68,36 @@ describe('유튜브 열쇠 없이(oEmbed)', () => {
     assert.equal(youtubeSearchUrl('자석 실험 초등'), 'https://www.youtube.com/results?search_query=%EC%9E%90%EC%84%9D%20%EC%8B%A4%ED%97%98%20%EC%B4%88%EB%93%B1');
   });
 });
+
+describe('유튜브 열쇠 없이 — 웹 검색 결과에서 후보(2026-11-30)', () => {
+  it('검색 결과 주소 가운데 유튜브 영상만, 중복 없이, 넣을 수 있는(oEmbed 200) 것만 후보로', async () => {
+    const { youtubeFromSearch } = await import('../src/youtube/youtube.service');
+    const seen: string[] = [];
+    const f = (async (url: string) => {
+      seen.push(url);
+      if (url.includes('BLOCKED0000')) return new Response('', { status: 401 });
+      if (url.includes('MISSING0000')) return new Response('', { status: 404 });
+      return new Response(JSON.stringify({ title: '자석 실험', author_name: '과학 채널' }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const hits = await youtubeFromSearch(
+      [
+        { url: 'https://www.youtube.com/watch?v=AAAAAAAAAAA' },
+        { url: 'https://youtu.be/AAAAAAAAAAA' }, // 같은 영상
+        { url: 'https://www.youtube.com/@somechannel' }, // 영상 아님
+        { url: 'https://www.youtube.com/watch?v=BLOCKED0000' },
+        { url: 'https://www.youtube.com/watch?v=MISSING0000' },
+        { url: 'https://www.youtube.com/shorts/BBBBBBBBBBB' },
+      ],
+      5,
+      f,
+    );
+    assert.deepEqual(
+      hits.map((h) => [h.id, h.title, h.channel]),
+      [
+        ['AAAAAAAAAAA', '자석 실험', '과학 채널'],
+        ['BBBBBBBBBBB', '자석 실험', '과학 채널'],
+      ],
+    );
+    assert.equal(seen.length, 4); // 영상 4개만 확인(중복·채널 주소는 부르지 않음)
+  });
+});
