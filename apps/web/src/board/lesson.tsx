@@ -4,6 +4,7 @@
  * 드라이브판은 서버가 없어 틀 방식만 화면 안에서 그리고(스크립트 없음), 자유 HTML 은 서버판에서 돌린다.
  */
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { a2zFontCss, LESSON_SECTION_COLOR, LESSON_SECTION_LABEL, qrMatrix, qrSvgPath, renderLessonHtml, type BlockDto, type LessonDto, type LessonSpec } from '@jarvis/shared';
 import { Icon } from '../components/Icon';
@@ -53,6 +54,7 @@ function LessonFrame({ lesson, view, className }: { lesson: LessonDto; view: 'te
 export function LessonBody({ block }: { block: BlockDto }) {
   const open = useApp((s) => s.open);
   const toast = useApp((s) => s.toast);
+  const [stepping, setStepping] = useState(false);
   const id = typeof block.config.lesson_id === 'string' ? block.config.lesson_id : '';
   const { data, isLoading } = useLessons();
   const lesson = data?.find((l) => l.id === id);
@@ -66,8 +68,14 @@ export function LessonBody({ block }: { block: BlockDto }) {
     lesson.spec?.minutes ? `${lesson.spec.minutes}분` : '',
   ].filter(Boolean);
   const teacherUrl = LOCAL_TRACK ? null : `/api/lessons/${lesson.id}/frame?view=teacher`;
+  const stepSpec = lesson.mode === 'template' && lesson.spec?.sections.length ? lesson.spec : null;
+  const rawStep = sessionStorage.getItem(`ssamboard.lessonStep.${lesson.id}`);
+  const savedStep = rawStep === null ? NaN : Number(rawStep); // 저장된 적 없으면(null) 0 으로 읽히지 않게
+  const resumeAt = stepSpec && Number.isInteger(savedStep) && savedStep >= 0 && savedStep < stepSpec.sections.length ? savedStep : null;
   return (
     <div className="flex h-full flex-col justify-between gap-2 p-3" data-lesson-block>
+      {/* 보드 격자는 transform 을 써서 고정 위치가 블록 안에 갇힌다 — 교실 화면은 문서 맨 위(포털)에 */}
+      {stepping && stepSpec && createPortal(<Stepper spec={stepSpec} lessonId={lesson.id} onExit={() => setStepping(false)} />, document.body)}
       <div className="min-w-0">
         <p className="truncate text-xs text-sub">
           {[lesson.subject, lesson.grade, lesson.unit, lesson.lesson_no && `${lesson.lesson_no}차시`].filter(Boolean).join(' · ') || '수업자료'} ·{' '}
@@ -80,14 +88,22 @@ export function LessonBody({ block }: { block: BlockDto }) {
         {has.length > 0 && <p className="mt-1 text-xs text-sub">{has.join(' · ')}</p>}
       </div>
       <div className="flex flex-wrap gap-1.5">
+        {/* 보드에서 바로 교실 화면 — [나가기]·Esc 면 곧장 보드로, 다시 누르면 하던 단계부터(2026-11-30) */}
+        {stepSpec && (
+          <Button icon="next" tone="primary" onClick={() => setStepping(true)}>
+            {resumeAt !== null ? `수업 이어 하기 (${resumeAt + 1}/${stepSpec.sections.length})` : '▶ 수업 시작'}
+          </Button>
+        )}
         {teacherUrl ? (
-          <Button icon="expand" tone="primary" onClick={() => window.open(teacherUrl, '_blank', 'noopener')}>
+          <Button icon="expand" tone={stepSpec ? undefined : 'primary'} onClick={() => window.open(teacherUrl, '_blank', 'noopener')}>
             수업 열기 ↗
           </Button>
         ) : (
-          <Button icon="expand" tone="primary" onClick={() => open({ kind: 'lesson', lessonId: lesson.id })}>
-            크게 · 수업하기
-          </Button>
+          !stepSpec && (
+            <Button icon="expand" tone="primary" onClick={() => open({ kind: 'lesson', lessonId: lesson.id })}>
+              크게 · 수업하기
+            </Button>
+          )
         )}
         {lesson.publish_url && (
           <Button
@@ -133,8 +149,17 @@ async function toArchive(block: BlockDto, title: string, toast: (text: string, t
  * 교실 진행(틀 방식) — 2026-11-30 다듬기(선생님 "화면을 더 예쁘게"): 위 진행 막대, 왼쪽 번호 타임라인(지난 단계 ✓, 눌러서 바로),
  * 시작 화면은 수업 개요(목표·수업 흐름 시간 막대·단계 목록), 단계 화면은 흰 카드에 큰 글자, 아래 [이전·다음]에 단계 이름.
  */
-function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
-  const [i, setI] = useState(-1); // -1 = 시작(수업 개요)
+function Stepper({ spec, onExit, lessonId }: { spec: LessonSpec; onExit: () => void; lessonId?: string }) {
+  // -1 = 시작(수업 개요). 하던 단계를 기억해 다시 들어오면 거기서(2026-11-30 선생님 "수업 모드로 보고 돌아가는 과정이 불편")
+  const stepKey = lessonId ? `ssamboard.lessonStep.${lessonId}` : '';
+  const [i, setI] = useState(() => {
+    const raw = stepKey ? sessionStorage.getItem(stepKey) : null;
+    const saved = raw === null ? NaN : Number(raw);
+    return Number.isInteger(saved) && saved >= -1 && saved < spec.sections.length ? saved : -1;
+  });
+  useEffect(() => {
+    if (stepKey) sessionStorage.setItem(stepKey, String(i));
+  }, [i, stepKey]);
   const n = spec.sections.length;
   const s = i >= 0 ? spec.sections[i] : null;
   // 활동 타이머: 단계마다 정한 분을 거꾸로 센다. 저절로 돌지 않고 눌러야 시작·멈춤(2026-11-30 선생님 "시계가 왜 돌아가지")
@@ -416,7 +441,7 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
   const qr = lesson.publish_url ? qrMatrix(lesson.publish_url) : null;
   return (
     <>
-      {stepping && lesson.spec && <Stepper spec={lesson.spec} onExit={() => setStepping(false)} />}
+      {stepping && lesson.spec && <Stepper spec={lesson.spec} lessonId={lesson.id} onExit={() => setStepping(false)} />}
       <ClassSheet title={lesson.title} icon="image" onClose={close} width={1100} huge flush>
         <div className="flex h-full flex-col" data-lesson-panel>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-rule px-3 py-2">

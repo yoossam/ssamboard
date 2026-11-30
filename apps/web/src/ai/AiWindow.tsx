@@ -213,6 +213,9 @@ function aiEventHandler(replyId: number, get: () => AiState, set: (p: Partial<Ai
     else if (event.type === 'progress') patch(replyId, { progress: event.label });
     else if (event.type === 'plan') {
       patch(replyId, { plan: event.command });
+      // 바로 처리(자동)된 계획은 화면 자료를 다시 읽는다 — 안 읽으면 새 블록(수업자료 카드 등)이 새로 고칠 때까지 안 보인다
+      // (2026-11-30 [원인: 승인 단추로 처리할 때만 refresh() 해서, 자동 처리된 수업자료 카드가 보드에 안 나타남 — 로컬판에서 재현])
+      if (event.command.status === 'applied') void refresh();
       // 바로 처리된 수업자료는 바로 크게 — 링크·QR 이 보이게
       if (event.command.status === 'applied') openCreatedLesson(event.command.touched);
       // 승인할 계획은 AI 창에서 바로 — 창을 닫아 두었어도 다시 열어 계획 카드를 띄운다(2026-11-30 선생님 "승인이 처리 결과에서만 보여 불편")
