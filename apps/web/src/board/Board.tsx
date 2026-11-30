@@ -171,23 +171,30 @@ function BoardSwitch() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [setBoardKind]);
+  const key = isMac ? '⌥' : 'Alt+';
   return (
-    <div role="tablist" aria-label="보드" className="ml-1 flex h-8 shrink-0 items-center rounded-full border bg-ground p-0.5">
-      {BOARD_KINDS.map((k) => (
-        <button
-          key={k}
-          type="button"
-          role="tab"
-          aria-selected={kind === k}
-          title={`${BOARD_KIND_LABEL[k]} 보드 (${BOARD_KEY_HINT})`}
-          aria-keyshortcuts={k === 'work' ? 'Alt+1' : 'Alt+2'}
-          onClick={() => kind !== k && setBoardKind(k)}
-          className={`h-7 rounded-full px-3 text-sm font-bold transition ${kind === k ? 'bg-accent text-white shadow-sm' : 'text-sub hover:text-ink'}`}
-        >
-          {BOARD_KIND_LABEL[k]}
-        </button>
-      ))}
-    </div>
+    <>
+      <div role="tablist" aria-label="보드" className="ml-1 flex h-8 shrink-0 items-center rounded-full border bg-ground p-0.5">
+        {BOARD_KINDS.map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={kind === k}
+            title={`${BOARD_KIND_LABEL[k]} 보드 (${BOARD_KEY_HINT})`}
+            aria-keyshortcuts={k === 'work' ? 'Alt+1' : 'Alt+2'}
+            onClick={() => kind !== k && setBoardKind(k)}
+            className={`h-7 rounded-full px-3 text-sm font-bold transition ${kind === k ? 'bg-accent text-white shadow-sm' : 'text-sub hover:text-ink'}`}
+          >
+            {BOARD_KIND_LABEL[k]}
+          </button>
+        ))}
+      </div>
+      {/* 단축키를 버튼 오른쪽에 늘 보이게(2026-11-30 선생님) — 휴대폰은 자판이 없어 숨김 */}
+      <span className="hidden shrink-0 text-xs whitespace-nowrap text-sub md:inline" aria-hidden="true" data-board-keys>
+        <kbd className="rounded border bg-card px-1 font-sans">{key}1</kbd> 업무 · <kbd className="rounded border bg-card px-1 font-sans">{key}2</kbd> 수업
+      </span>
+    </>
   );
 }
 

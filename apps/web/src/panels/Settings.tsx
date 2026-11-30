@@ -260,6 +260,38 @@ function GeneralTab({ settings }: { settings: SettingsDto }) {
       {settings.providers.map((p) => (
         <ApiKeyBox key={p.id} settings={settings} provider={p} active={settings.llm_provider === p.id} />
       ))}
+      {/* 유튜브 검색(2026-11-30) — 수업자료에 넣을 영상을 AI 가 찾는다. 구글 클라우드에서 만든 무료 열쇠(하루 약 100번 검색) */}
+      <ApiKeyBox settings={settings} provider={{ id: 'youtube', label: '유튜브 검색', keyHint: 'AIza로 시작하는 열쇠' } as SettingsDto['providers'][number]} active={false} />
+      <details className="rounded-[10px] bg-ground p-3 text-xs leading-relaxed text-sub" data-youtube-help>
+        <summary className="cursor-pointer font-bold text-ink">유튜브 검색 열쇠 만드는 법(5분, 무료)</summary>
+        <ol className="mt-1.5 list-decimal space-y-1 pl-4">
+          <li>
+            <a className="text-accent underline" href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">
+              구글 클라우드 콘솔
+            </a>
+            에 학교 구글 계정으로 들어가 프로젝트를 하나 만듭니다(이름 예: 쌤보드).
+          </li>
+          <li>
+            <a className="text-accent underline" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener noreferrer">
+              YouTube Data API v3
+            </a>
+            를 열어 <b>사용</b>을 누릅니다(결제 정보는 필요 없음).
+          </li>
+          <li>
+            <a className="text-accent underline" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">
+              사용자 인증 정보
+            </a>
+            → <b>사용자 인증 정보 만들기 → API 키</b>. 나온 키(AIza…)를 복사합니다.
+          </li>
+          <li>
+            (권장) 그 키의 <b>API 제한사항</b>에서 YouTube Data API v3 만 고릅니다.
+          </li>
+          <li>
+            위 <b>유튜브 검색 API 키</b>의 연필을 눌러 붙여 넣고 저장합니다.
+          </li>
+        </ol>
+        <p className="mt-1.5">무료 한도는 하루 약 100번 검색이에요. AI 는 학생용 안전 검색으로, 다른 사이트에 넣을 수 있는 영상만 찾습니다.</p>
+      </details>
 
       <p className="text-xs text-sub">
         AI 가 쓸 기능과 바로 처리·제안은 <b>설정 → AI 기능</b>에서 정합니다.

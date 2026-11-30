@@ -92,7 +92,8 @@ export class LlmService {
   }
 
   async saveKey(userId: string, provider: string, key: string): Promise<void> {
-    if (!this.adapters.has(provider)) bad(`아직 지원하지 않는 제공자입니다: ${provider}`);
+    // youtube: 유튜브 검색 열쇠(2026-11-30) — AI 제공자는 아니지만 같은 곳(암호화·PIN)에 둔다
+    if (!this.adapters.has(provider) && provider !== 'youtube') bad(`아직 지원하지 않는 제공자입니다: ${provider}`);
     const trimmed = key.trim();
     if (trimmed.length < 20 || /\s/.test(trimmed)) bad('API 키 형식이 올바르지 않습니다.');
     await this.db.query(

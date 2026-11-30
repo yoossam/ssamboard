@@ -77,6 +77,7 @@ import {
   STUDENT_NAME_MAX,
 } from '@jarvis/shared';
 import { currentRoster, saveRoster } from '../students/students.service';
+import { checkYoutube } from '../youtube/youtube.service';
 import type { UserRow } from '../auth/auth.types';
 import { BoardsService } from '../boards/boards.service';
 import { bad, isUuid, notFound } from '../common/http';
@@ -541,6 +542,18 @@ export class CommandsService {
           }
         }
         if (tool === 'update_lesson' && !body && !text(input.title, 120)) return fail('바꿀 내용이 없습니다.');
+        // 유튜브 영상은 넣을 수 있는지 미리(열쇠 없이 — 주인이 막은 영상은 수업 페이지에서 "볼 수 없습니다"가 된다, 2026-11-30)
+        if (body?.mode === 'template') {
+          const ids = [...new Set((body.spec.sections as { video?: { id: string } }[]).map((x) => x.video?.id).filter((v): v is string => !!v))];
+          const checks = await Promise.all(ids.map((v) => checkYoutube(v)));
+          const bad = checks.find((c) => c.kind === 'blocked' || c.kind === 'missing');
+          if (bad)
+            return fail(
+              bad.kind === 'blocked'
+                ? `유튜브 영상(${bad.id})은 주인이 다른 사이트에 넣기를 막아 두어 수업 페이지에서 재생되지 않습니다. 다른 영상을 골라 달라고 하세요.`
+                : `유튜브 영상(${bad.id})이 없거나 비공개입니다. 주소를 다시 확인해 달라고 하세요.`,
+            );
+        }
         const meta = { subject: text(input.subject, 40), grade: text(input.grade, 20), unit: text(input.unit, 80), lesson_no: text(input.lesson_no, 20) };
         const size = body ? (body.mode === 'free' ? `HTML ${body.html.length.toLocaleString()}자(움직이는 활동)` : `구성 ${body.spec.sections.length}개·목표 ${body.spec.goals.length}개`) : '제목만';
         return {
