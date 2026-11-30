@@ -787,6 +787,10 @@ function QuickTasks({ onFiles, onText }: { onFiles: (files: File[], prompt?: str
           <Icon name="clip" size={16} className="text-accent" />
           자료실
         </button>
+        <button type="button" className={chip} onClick={() => useApp.getState().open({ kind: 'students' })} title="퀴즈에 이 이름으로만 들어오게 — 결과가 학생마다 쌓여요">
+          <Icon name="tasks" size={16} className="text-accent" />
+          학생 명단
+        </button>
         <button type="button" className={chip} onClick={() => ready() && onText('방금 낸 퀴즈 결과를 정리해 줘')} title="마감한 퀴즈의 많이 틀린 문항·오답·다시 설명할 점">
           <Icon name="sparkle" size={16} className="text-accent" />
           결과 정리

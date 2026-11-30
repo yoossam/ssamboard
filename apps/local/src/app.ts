@@ -30,6 +30,8 @@ import { SuggestionsService } from '../../api/src/auto/suggestions.service';
 import { LessonsController } from '../../api/src/lessons/lessons.controller';
 import { RefsController } from '../../api/src/refs/refs.controller';
 import { RefsService } from '../../api/src/refs/refs.service';
+import { StudentsController } from '../../api/src/students/students.controller';
+import { StudentsService } from '../../api/src/students/students.service';
 import { LessonsService } from '../../api/src/lessons/lessons.service';
 import { QuizzesService } from '../../api/src/quizzes/quizzes.service';
 import { TuildersController } from '../../api/src/tuilders/tuilders.controller';
@@ -208,6 +210,7 @@ export async function createLocalApp(db: LocalDb, who: LocalIdentity, opts: Loca
       new SuggestionsController(suggestions),
       new LessonsController(lessons),
       new RefsController(refs),
+      new StudentsController(new StudentsService(anyDb)),
       new TuildersController(new TuildersService()),
     ],
     authCtx,

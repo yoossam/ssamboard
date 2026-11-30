@@ -357,7 +357,7 @@ export const WRITE_TOOLS: LlmTool[] = [
     description:
       '수업자료를 만든다(수업 보드). 승인 없이 바로 만들어 수업 보드에 띄운다(되돌림). 사용자가 첨부한 자료(교과서·활동지·메모)를 바탕으로, 자료에 없는 설명을 보탰으면 그 구성에 ai_added:true, 출처는 source 에. ' +
       'mode template(기본): spec 에 목표(goals)와 구성(sections: intro 도입·concept 핵심 개념·material 자료·activity 활동(steps 순서)·discussion 생각 나누기·practice 연습 문제(questions, a=예시 답은 교사만)·quiz(quiz_url)·wrapup 정리·homework 과제)을, 각 구성에 minutes(분)를 준다 — 쌤보드가 디자인해 그린다. ' +
-      'mode free: 사용자가 "움직이는/체험/게임/시뮬레이션/끌어서 맞히기" 같은 활동을 원할 때만. html 에 한 파일짜리 완전한 문서(HTML·CSS·JS)를 쓴다. 규칙: 바깥 주소(http·https)·네트워크(fetch 등)·다른 주소로 이동·form·iframe·저장소(localStorage)·eval 금지(검사에서 거절), 그림은 SVG·CSS·data: 로, 글꼴은 시스템 글꼴, 교실 TV·태블릿에서 크게 보이게, 한국어. ' +
+      'mode free: 사용자가 "움직이는/체험/게임/시뮬레이션/끌어서 맞히기" 같은 활동을 원할 때만. html 에 한 파일짜리 완전한 문서(HTML·CSS·JS)를 쓴다. 규칙: 바깥 주소(http·https)·네트워크(fetch 등)·다른 주소로 이동·form·iframe·저장소(localStorage)·eval 금지(검사에서 거절), 그림은 SVG·CSS·data: 로, 글꼴은 쌤보드 글꼴이 기본으로 들어가 있으니 font-family 를 따로 쓰지 않는다(쓰려면 "A2Z"), 색은 쌤보드 말차(바탕 #f0f0e0·카드 #fff·글자 #3e481d·보조 #5a6b2a·선 #dce3ce·강조 #a8bf6a)와 모서리 12px 를 기본으로, 교실 TV·태블릿에서 크게 보이게, 한국어. ' +
       '학생 이름·개인정보는 넣지 않는다. 교과서 그림·쪽을 그대로 옮기지 않는다(재구성).',
     input_schema: {
       type: 'object',

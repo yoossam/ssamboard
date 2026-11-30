@@ -5,9 +5,9 @@
  */
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { answerLabel, type BlockDto, type QuizQuestionStat, type QuizStats } from '@jarvis/shared';
+import { answerLabel, type BlockDto, type QuizQuestionStat, type QuizRosterRow, type QuizStats, type StudentDto } from '@jarvis/shared';
 import { QrCode } from '../components/QrCode';
-import { Button, ButtonRow, Empty, Notice, Sheet } from '../components/ui';
+import { Button, ButtonRow, ClassSheet, Empty, Notice } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { queryClient } from '../lib/data';
 import { useApp } from '../lib/store';
@@ -21,7 +21,8 @@ export function useQuizStats(id: string | undefined) {
     queryFn: () => api.get<QuizStats>(`/quizzes/${id}/stats`),
     enabled: !!id,
     // 쌤보드 퀴즈만 저절로 새로 읽는다. 구글 설문은 [결과 불러오기]로(구글 한도 — 세 모델 합의)
-    refetchInterval: (q) => (q.state.data?.quiz.status === 'open' && q.state.data.quiz.source === 'board' ? 3000 : false),
+    // 대기실(명단 입장)에서도 — 들어오는 학생이 바로 보이게
+    refetchInterval: (q) => (q.state.data && q.state.data.quiz.status !== 'closed' && q.state.data.quiz.source === 'board' ? 3000 : false),
   });
 }
 
@@ -103,10 +104,17 @@ const hm = (t: string | number) => new Date(t).toLocaleTimeString('ko-KR', { hou
 
 function StatusLine({ stats, big, asOf }: { stats: QuizStats; big?: boolean; asOf?: number }) {
   const open = stats.quiz.status === 'open';
+  const waiting = stats.quiz.status === 'waiting';
+  const joined = stats.roster?.filter((r) => r.joined).length ?? 0;
   return (
     <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${big ? 'text-lg' : 'text-sm'}`}>
-      <span className={`rounded-full px-2.5 py-0.5 font-bold ${open ? 'bg-tint text-accent' : 'bg-ground text-sub'}`}>{open ? '받는 중' : '마감'}</span>
-      <span className="font-bold">응답 {stats.total}명</span>
+      <span className={`rounded-full px-2.5 py-0.5 font-bold ${open || waiting ? 'bg-tint text-accent' : 'bg-ground text-sub'}`}>{waiting ? '입장 받는 중' : open ? '받는 중' : '마감'}</span>
+      {stats.roster && (
+        <span className="font-bold">
+          들어옴 {joined}/{stats.roster.length}명
+        </span>
+      )}
+      {!waiting && <span className="font-bold">응답 {stats.total}명</span>}
       {stats.quiz.source === 'google' && <span className={`text-sub ${big ? 'text-base' : 'text-xs'}`}>구글 설문 · {stats.quiz.synced_at ? `${hm(stats.quiz.synced_at)} 기준` : '아직 안 읽음'}</span>}
       {stats.quiz.source !== 'google' && asOf ? <span className={`text-sub ${big ? 'text-base' : 'text-xs'}`}>{hm(asOf)} 기준</span> : null}
       {stats.avg_score !== null && !open && (
@@ -126,7 +134,7 @@ export function QuizBody({ block }: { block: BlockDto }) {
   if (!id) return <Empty>퀴즈가 없습니다</Empty>;
   if (isLoading) return <Empty>불러오는 중입니다</Empty>;
   if (!stats) return <Empty>{error ? errorMessage(error) : '퀴즈를 찾을 수 없습니다'}</Empty>;
-  const live = stats.quiz.status === 'open';
+  const live = stats.quiz.status !== 'closed';
   return (
     <div className="flex h-full flex-col">
       <div className="space-y-2 border-b border-rule p-2.5">
@@ -145,7 +153,11 @@ export function QuizBody({ block }: { block: BlockDto }) {
               결과 불러오기
             </Button>
           )}
-          {live ? (
+          {stats.quiz.status === 'waiting' ? (
+            <Button icon="send" className="h-9! px-3!" onClick={() => void act(id, 'open')}>
+              시작
+            </Button>
+          ) : live ? (
             <Button icon="lock" className="h-9! px-3!" onClick={() => void act(id, 'close')}>
               마감
             </Button>
@@ -195,15 +207,27 @@ export function QuizScreen({ quizId }: { quizId: string }) {
   const [confirmClear, setConfirmClear] = useState(false);
   if (!stats)
     return (
-      <Sheet title="퀴즈" icon="tasks" onClose={close} width={960}>
+      <ClassSheet title="퀴즈" icon="tasks" onClose={close} width={960}>
         <Empty>{error ? errorMessage(error) : '불러오는 중입니다'}</Empty>
-      </Sheet>
+      </ClassSheet>
     );
   const live = stats.quiz.status === 'open';
+  const waiting = stats.quiz.status === 'waiting';
   return (
-    <Sheet title={stats.quiz.title} icon="tasks" onClose={close} width={1100}>
-      <div className="space-y-4">
-        {live && (
+    <ClassSheet title={stats.quiz.title} icon="tasks" onClose={close} width={1100}>
+      <div className="mx-auto max-w-[1400px] space-y-4">
+        {stats.roster && (waiting || live) && <RosterBoard quizId={quizId} rows={stats.roster} mode={waiting ? 'join' : 'submit'} />}
+        {waiting && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button icon="send" tone="primary" className="h-14! px-8! text-lg!" onClick={() => void act(quizId, 'open')}>
+              시작하기 — 문제 보여 주기
+            </Button>
+            <Button icon="edit" onClick={() => useApp.getState().open({ kind: 'students' })}>
+              학생 명단
+            </Button>
+          </div>
+        )}
+        {(live || waiting) && (
           <div className="flex flex-col items-center gap-4 rounded-2xl border-2 border-accent bg-tint p-4 text-center md:flex-row md:text-left">
             <QrCode text={stats.quiz.url} size={260} label="학생용 퀴즈 QR 코드" />
             <div className="min-w-0 flex-1">
@@ -219,10 +243,13 @@ export function QuizScreen({ quizId }: { quizId: string }) {
                   <Button icon="paste" onClick={() => copy(stats.quiz.url)}>
                     주소 복사
                   </Button>
-                  <Button icon="lock" tone="primary" onClick={() => void act(quizId, 'close')}>
-                    마감하고 결과 보기
-                  </Button>
+                  {live && (
+                    <Button icon="lock" tone="primary" onClick={() => void act(quizId, 'close')}>
+                      마감하고 결과 보기
+                    </Button>
+                  )}
                 </ButtonRow>
+                {live && stats.quiz.entry === 'open' && stats.total === 0 && stats.quiz.source === 'board' && <LobbyOffer quizId={quizId} />}
                 {stats.quiz.source === 'google' && (
                   <div className="mt-2">
                     <Button icon="refresh" className="w-full" onClick={() => void act(quizId, 'sync')}>
@@ -235,8 +262,8 @@ export function QuizScreen({ quizId }: { quizId: string }) {
           </div>
         )}
         <StatusLine stats={stats} big asOf={dataUpdatedAt} />
-        <Results key={stats.quiz.status} stats={stats} big />
-        {!live && (
+        {!waiting && <Results key={stats.quiz.status} stats={stats} big />}
+        {stats.quiz.status === 'closed' && (
           <ButtonRow>
             <Button icon="sparkle" tone="primary" disabled={stats.total === 0} onClick={() => askAiSummary(stats)}>
               AI 정리
@@ -246,7 +273,7 @@ export function QuizScreen({ quizId }: { quizId: string }) {
             </Button>
           </ButtonRow>
         )}
-        {!live && stats.quiz.spec.questions.some((q) => q.explanation) && (
+        {stats.quiz.status === 'closed' && stats.quiz.spec.questions.some((q) => q.explanation) && (
           <details className="rounded-xl border bg-card p-3">
             <summary className="cursor-pointer font-bold">정답·해설</summary>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
@@ -303,7 +330,60 @@ export function QuizScreen({ quizId }: { quizId: string }) {
         </details>
         {stats.quiz.status === 'open' && stats.total >= stats.quiz.max_responses && <Notice tone="danger">응답이 꽉 찼습니다({stats.quiz.max_responses}명).</Notice>}
       </div>
-    </Sheet>
+    </ClassSheet>
+  );
+}
+
+/**
+ * 명단 판(2026-11-30): 입장 받는 중에는 들어온 학생, 푸는 중에는 낸 학생을 크게 표시 — 교실 TV 에서 "누가 아직?"이 바로 보이게.
+ * 점수는 보이지 않는다(교사는 아래 '응답 관리'에서).
+ */
+function RosterBoard({ quizId, rows, mode }: { quizId: string; rows: QuizRosterRow[]; mode: 'join' | 'submit' }) {
+  const on = (r: QuizRosterRow) => (mode === 'join' ? r.joined : r.submitted);
+  const n = rows.filter(on).length;
+  const missing = rows.filter((r) => !on(r));
+  return (
+    <section className="rounded-2xl border border-line bg-card p-4" data-roster-board>
+      <p className="mb-3 text-xl font-bold">
+        {mode === 'join' ? '들어온 학생' : '낸 학생'} <span className="text-accent">{n}</span> / {rows.length}명
+        {missing.length > 0 && missing.length <= 8 && <span className="ml-3 text-base font-normal text-sub">아직: {missing.map((r) => r.name).join(', ')}</span>}
+        {missing.length === 0 && <span className="ml-3 text-base text-accent">{mode === 'join' ? '모두 들어왔어요 — [시작하기]' : '모두 냈어요 — [마감하고 결과 보기]'}</span>}
+      </p>
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
+        {rows.map((r) => (
+          <li key={r.student_id}>
+            <button
+              type="button"
+              // 들어왔지만 아직 안 낸 학생을 누르면 입장을 풀어 준다(다른 기기로 다시 들어오게 — 남이 이름을 적어 먼저 들어온 때도)
+              disabled={!r.joined || r.submitted}
+              title={r.joined && !r.submitted ? '눌러서 입장 풀기(다른 기기로 다시 들어오게)' : undefined}
+              onClick={() => window.confirm(`${r.name} 학생의 입장을 풀까요? 다시 이름으로 들어와야 해요.`) && void act(quizId, `participants/${r.student_id}/release`)}
+              className={`flex w-full items-center gap-1.5 rounded-xl border px-3 py-2 text-left text-lg disabled:cursor-default ${on(r) ? 'border-bar bg-tint font-bold text-ink' : 'border-line text-sub'}`}
+            >
+              <span aria-hidden="true">{on(r) ? '✓' : '·'}</span>
+              <span className="truncate">
+                {r.number ? `${r.number} ` : ''}
+                {r.name}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** 이미 연 퀴즈를 명단 입장으로 바꾸자는 안내(아직 응답이 없고 명단이 있을 때) */
+function LobbyOffer({ quizId }: { quizId: string }) {
+  const { data: students = [] } = useQuery({ queryKey: ['students'], queryFn: () => api.get<StudentDto[]>('/students') });
+  if (students.length === 0) return null;
+  return (
+    <div className="mt-2 rounded-xl bg-ground p-2 text-sm">
+      <p className="text-sub">학생 명단({students.length}명)으로 이름 확인하고 들어오게 할까요? 다 들어오면 [시작하기]로 문제를 엽니다.</p>
+      <Button icon="tasks" className="mt-1.5" onClick={() => void act(quizId, 'lobby')}>
+        명단으로 입장 받기
+      </Button>
+    </div>
   );
 }
 

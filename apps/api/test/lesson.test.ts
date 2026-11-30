@@ -47,6 +47,17 @@ describe('수업자료 자유 HTML', () => {
     ])
       assert.equal(checkFreeHtml(bad).ok, false, bad);
   });
+  it('쌤보드 글꼴을 넣는다 — 틀 방식은 문서 안 @font-face·말차 색, 자유 HTML 은 약한 기본 글꼴(AI 글꼴이 이김)', () => {
+    const c = checkLessonSpec(spec);
+    assert.ok(c.ok);
+    if (!c.ok) return;
+    const face = "@font-face{font-family:'A2Z';src:url(data:font/woff2;base64,AAAA)}";
+    const t = renderLessonHtml(c.spec, 'student', '', face);
+    assert.ok(t.includes(face) && t.includes("font-family:'A2Z'") && t.includes('#f0f0e0'));
+    const w = wrapFreeHtml('<html><head></head><body>x</body></html>', face);
+    assert.ok(w.includes(face) && w.includes(':where(html){font-family:'));
+    assert.ok(w.indexOf('Content-Security-Policy') < w.indexOf(face));
+  });
   it('안에서만 도는 활동은 통과하고, 보안 정책 meta 를 맨 앞에 붙인다', () => {
     const html =
       '<!doctype html><html><head><title>t</title></head><body><svg xmlns="http://www.w3.org/2000/svg"></svg><div id="a" draggable="true">N</div><script>document.getElementById("a").addEventListener("dragstart",()=>{})</script></body></html>';

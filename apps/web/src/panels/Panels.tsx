@@ -1,3 +1,4 @@
+import { StudentsPanel } from '../board/students';
 import { RefsPanel } from '../board/refs';
 import { LessonPanel, LessonsPanel } from '../board/lesson';
 import { SuggestionsPanel, WeekPanel } from './Auto';
@@ -787,6 +788,8 @@ function PanelView({ panel }: { panel: Panel }) {
       return <LessonsPanel />;
     case 'refs':
       return <RefsPanel />;
+    case 'students':
+      return <StudentsPanel />;
     default:
       return null;
   }

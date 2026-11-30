@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Injectable, Optional } from '@nestjs/common';
 import {
   QUIZ_DEFAULT_MAX_RESPONSES,
@@ -13,6 +13,9 @@ import {
   type QuizStats,
   type QuizSource,
   type QuizStatus,
+  type QuizEntry,
+  type QuizRosterRow,
+  parseJoinName,
 } from '@jarvis/shared';
 import { ConnectorsService } from '../connectors/connectors.service';
 import { answerText, createGoogleQuiz, listFormResponses, setAcceptingResponses, type Fetch } from '../connectors/google-forms';
@@ -42,6 +45,7 @@ interface QuizRow {
   source: QuizSource;
   form: GoogleQuizRef | null;
   synced_at: string | null;
+  entry: QuizEntry;
 }
 
 /** 구글 설문 퀴즈 연결 정보(quizzes.form) */
@@ -54,7 +58,7 @@ interface GoogleQuizRef {
   public_link: boolean;
 }
 
-const COLS = 'id, token, title, spec, status, closes_at, max_responses, created_at, source, form, synced_at';
+const COLS = 'id, token, title, spec, status, closes_at, max_responses, created_at, source, form, synced_at, entry';
 /** 교실 하나가 IP 하나로 들어온다 — 한 퀴즈에 1분 120번까지(30명 반이 두 번씩 눌러도 넉넉) */
 const perQuizIp = new RateLimiter(120, 60_000);
 /** 한 IP 가 여러 퀴즈를 두드리는 것 */
@@ -77,12 +81,25 @@ function dto(r: QuizRow): QuizDto {
     source: r.source,
     synced_at: r.synced_at,
     public_link: r.source === 'google' ? r.form?.public_link !== false : true,
+    entry: r.entry ?? 'open',
   };
 }
 /** 마감 시각이 지났으면 닫힌 것으로 */
-const effectiveStatus = (r: Pick<QuizRow, 'status' | 'closes_at'>): QuizStatus => (r.status === 'open' && (!r.closes_at || Date.parse(r.closes_at) > Date.now()) ? 'open' : 'closed');
+const effectiveStatus = (r: Pick<QuizRow, 'status' | 'closes_at'>): QuizStatus =>
+  r.status === 'waiting' ? 'waiting' : r.status === 'open' && (!r.closes_at || Date.parse(r.closes_at) > Date.now()) ? 'open' : 'closed';
+/** 학생 기기에 두는 입장 열쇠의 지문(열쇠 자체는 저장하지 않는다) */
+const hashKey = (k: string) => createHash('sha256').update(k).digest('base64url');
+/** 이름 입장 시도(틀린 이름 되풀이) — 한 퀴즈·한 IP 에 1분 60번 */
+const perJoin = new RateLimiter(60, 60_000);
 
 export type SubmitResult = { ok: true } | { ok: false; status: number; message: string };
+export type JoinResult = { ok: true; key: string; name: string } | { ok: false; status: number; message: string };
+/** 명단 입장 퀴즈에서 이 기기의 학생 */
+export interface Participant {
+  student_id: string;
+  name: string;
+  submitted: boolean;
+}
 
 @Injectable()
 export class QuizzesService {
@@ -117,10 +134,12 @@ export class QuizzesService {
     }
     if (!quizAvailable()) bad('이 판(구글 드라이브)에는 학생이 들어올 서버가 없어 쌤보드 퀴즈를 낼 수 없습니다. 구글 설문으로 만드세요.');
     const token = randomBytes(9).toString('base64url');
+    // 학생 명단이 있으면 명단 입장(대기실)으로 시작 — 교사가 [시작]해야 문제가 열린다(2026-11-30)
+    const roster = ((await q.one<{ n: number }>('select count(*)::int as n from students where user_id = $1 and deleted_at is null', [userId]))?.n ?? 0) > 0;
     const row = await q.one<QuizRow>(
-      `insert into quizzes(user_id, token, title, spec, closes_at, max_responses, command_id)
-       values ($1, $2, $3, $4::jsonb, now() + make_interval(mins => $5::int), $6, $7) returning ${COLS}`,
-      [userId, token, spec.title, json(spec), minutes, QUIZ_DEFAULT_MAX_RESPONSES, commandId],
+      `insert into quizzes(user_id, token, title, spec, closes_at, max_responses, command_id, entry, status)
+       values ($1, $2, $3, $4::jsonb, now() + make_interval(mins => $5::int), $6, $7, $8, $9) returning ${COLS}`,
+      [userId, token, spec.title, json(spec), minutes, QUIZ_DEFAULT_MAX_RESPONSES, commandId, roster ? 'roster' : 'open', roster ? 'waiting' : 'open'],
     );
     return dto(row!);
   }
@@ -151,9 +170,24 @@ export class QuizzesService {
   async stats(userId: string, id: string): Promise<QuizStats> {
     const quiz = dto(await this.row(userId, id));
     const responses = await this.db.query<QuizResponseDto>(
-      'select id, name, score, hidden, created_at, answers from quiz_responses where quiz_id = $1 and user_id = $2 and not removed order by created_at',
+      'select id, name, score, hidden, created_at, answers, student_id from quiz_responses where quiz_id = $1 and user_id = $2 and not removed order by created_at',
       [id, userId],
     );
+    // 명단 입장: 명단 학생마다 들어왔는지·냈는지(교사 화면의 입장 판·제출 판)
+    const roster =
+      quiz.entry === 'roster'
+        ? (
+            await this.db.query<{ student_id: string; name: string; number: number | null; joined: boolean }>(
+              `select s.id as student_id, s.name, s.number, exists(select 1 from quiz_participants p where p.quiz_id = $1 and p.student_id = s.id) as joined
+               from students s where s.user_id = $2 and (s.deleted_at is null or exists(select 1 from quiz_responses r where r.quiz_id = $1 and r.student_id = s.id))
+               order by s.number nulls last, s.name`,
+              [id, userId],
+            )
+          ).map((s): QuizRosterRow => {
+            const r = responses.find((x) => x.student_id === s.student_id && !x.hidden);
+            return { ...s, joined: s.joined || !!r, submitted: !!r, score: r ? r.score : null };
+          })
+        : undefined;
     const shown = responses.filter((r) => !r.hidden);
     const questions = tallyQuiz(quiz.spec, shown);
     const graded = questions.filter((s) => s.correct !== null).length;
@@ -164,7 +198,25 @@ export class QuizzesService {
       avg_score: graded > 0 && shown.length > 0 ? Math.round((shown.reduce((a, r) => a + r.score, 0) / shown.length) * 10) / 10 : null,
       questions,
       responses,
+      ...(roster ? { roster } : {}),
     };
+  }
+
+  /** 명단 입장으로 바꾸기(이미 만든 퀴즈 — 아직 응답이 없을 때). 대기실이 되고 [시작]해야 문제가 열린다 */
+  async lobby(userId: string, id: string): Promise<QuizDto> {
+    const cur = await this.row(userId, id);
+    if (cur.source !== 'board') bad('구글 설문 퀴즈는 명단 입장을 쓸 수 없습니다.');
+    const n = (await this.db.one<{ n: number }>('select count(*)::int as n from students where user_id = $1 and deleted_at is null', [userId]))?.n ?? 0;
+    if (n === 0) bad('학생 명단이 비어 있어요. 수업 보드의 [학생 명단]에 먼저 입력해 주세요.');
+    // 퀴즈 줄을 잠그고 응답 수를 다시 본다 — 그 사이 들어온 응답이 있으면 바꾸지 않는다(제출도 같은 줄을 잠근다 — 코덱스 검토)
+    const ok = await this.db.tx(async (q) => {
+      await q.query('select id from quizzes where id = $1 and user_id = $2 for update', [id, userId]);
+      if (await q.one('select 1 from quiz_responses where quiz_id = $1 limit 1', [id])) return false;
+      await q.query("update quizzes set entry = 'roster', status = 'waiting', updated_at = now() where id = $1 and user_id = $2", [id, userId]);
+      return true;
+    });
+    if (!ok) bad('이미 응답이 있어 바꿀 수 없어요. 새 퀴즈를 만들어 주세요.');
+    return this.get(userId, id);
   }
 
   /** 마감·다시 열기. 다시 열 때 마감 시각이 지났으면 30분 늘린다. */
@@ -186,7 +238,8 @@ export class QuizzesService {
       if (notes.length) note = notes.join(' ');
     }
     await this.db.query(
-      `update quizzes set status = $3, closes_at = case when source = 'board' and $3 = 'open' and (closes_at is null or closes_at < now() + interval '5 minutes') then now() + interval '30 minutes' else closes_at end, updated_at = now()
+      `update quizzes set status = $3, closes_at = case when source = 'board' and $3 = 'open' and status = 'waiting' then now() + interval '60 minutes'
+         when source = 'board' and $3 = 'open' and (closes_at is null or closes_at < now() + interval '5 minutes') then now() + interval '30 minutes' else closes_at end, updated_at = now()
        where id = $1 and user_id = $2`,
       [id, userId, status],
     );
@@ -266,13 +319,67 @@ export class QuizzesService {
   // ── 학생 쪽(로그인 없음) ──────────────────────────────
 
   /** 열쇠로 퀴즈를 찾는다. 지웠거나 없으면 null */
-  async byToken(token: string): Promise<(QuizRow & { user_id: string; open: boolean }) | null> {
+  async byToken(token: string): Promise<(QuizRow & { user_id: string; open: boolean; live: QuizStatus }) | null> {
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(token)) return null;
     const r = await this.db.one<QuizRow & { user_id: string }>(`select ${COLS}, user_id from quizzes where token = $1 and source = 'board' and deleted_at is null`, [token]);
-    return r ? { ...r, open: effectiveStatus(r) === 'open' } : null;
+    return r ? { ...r, open: effectiveStatus(r) === 'open', live: effectiveStatus(r) } : null;
   }
 
-  async submit(token: string, ip: string, body: Record<string, unknown>): Promise<SubmitResult> {
+  /**
+   * 명단 입장: 적은 이름이 명단의 이름과 같아야(띄어쓰기만 봐줌) 들어온다. 기기에는 입장 열쇠(쿠키), 서버에는 그 지문.
+   * 같은 학생이 다른 기기로 다시 들어오면 새 열쇠로 바뀐다(앞 기기는 더 못 냄). 이미 낸 학생은 다시 못 들어온다.
+   */
+  async join(token: string, ip: string, rawName: unknown): Promise<JoinResult> {
+    if (!perIp.allow(ip)) return { ok: false, status: 429, message: '잠시 뒤에 다시 해 주세요.' };
+    const quiz = await this.byToken(token);
+    if (!quiz || quiz.entry !== 'roster') return { ok: false, status: 404, message: '없는 퀴즈입니다. 주소를 다시 확인하세요.' };
+    if (quiz.live === 'closed') return { ok: false, status: 410, message: '이 퀴즈는 마감됐습니다.' };
+    if (!perJoin.allow(`${quiz.id}:${ip}`)) return { ok: false, status: 429, message: '잠시 뒤에 다시 해 주세요.' };
+    const name = String(rawName ?? '')
+      .replace(/[\u0000-\u001f\u007f<>]/g, '')
+      .trim()
+      .slice(0, QUIZ_NAME_MAX);
+    if (!name) return { ok: false, status: 400, message: '이름을 적어 주세요.' };
+    // 같은 이름이 둘 이상(동명이인)이면 번호와 함께 적어야 한다 — 저장 열쇠 '이름#번호'(코덱스 검토)
+    const want = parseJoinName(name);
+    const found = await this.db.query<{ id: string; name: string; name_key: string }>(
+      "select id, name, name_key from students where user_id = $1 and deleted_at is null and (name_key = $2 or name_key like $2 || '#%')",
+      [quiz.user_id, want.key],
+    );
+    const student = found.length === 1 ? found[0] : found.find((s) => want.number !== null && s.name_key === `${want.key}#${want.number}`);
+    if (found.length > 1 && !student) return { ok: false, status: 400, message: '같은 이름이 명단에 둘 있어요. 번호와 함께 적어 주세요(예: 3 김민수).' };
+    if (!student) return { ok: false, status: 400, message: '명단에 없는 이름이에요. 선생님이 입력한 이름과 똑같이 적어 주세요.' };
+    const done = await this.db.one('select 1 from quiz_responses where quiz_id = $1 and student_id = $2', [quiz.id, student.id]);
+    if (done) return { ok: false, status: 409, message: `${student.name} 학생은 이미 냈어요. 다시 내야 하면 선생님께 말해 주세요.` };
+    // 이미 다른 기기로 들어온 학생은 다시 못 들어온다 — 남이 이름을 적어 자리를 빼앗지 못하게(코덱스 검토). 선생님이 입장 판에서 풀어 준다
+    const key = randomBytes(24).toString('base64url');
+    const r = await this.db.query('insert into quiz_participants(quiz_id, user_id, student_id, token_hash) values ($1, $2, $3, $4) on conflict (quiz_id, student_id) do nothing returning id', [
+      quiz.id,
+      quiz.user_id,
+      student.id,
+      hashKey(key),
+    ]);
+    if (r.length === 0) return { ok: false, status: 409, message: `${student.name} 학생은 이미 다른 기기로 들어왔어요. 내가 맞으면 선생님께 말해 주세요(선생님이 풀어 줘요).` };
+    return { ok: true, key, name: student.name };
+  }
+
+  /** 선생님이 입장 풀어 주기(다른 기기로 다시 들어오게 — 낸 학생은 그대로) */
+  async releaseParticipant(userId: string, id: string, studentId: string): Promise<void> {
+    await this.row(userId, id);
+    await this.db.query('delete from quiz_participants where quiz_id = $1 and user_id = $2 and student_id = $3', [id, userId, studentId]);
+  }
+
+  /** 이 기기의 입장 열쇠 → 학생(없거나 다른 기기로 바뀌었으면 null) */
+  async participant(quizId: string, key: unknown): Promise<Participant | null> {
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/.test(key)) return null;
+    return this.db.one<Participant>(
+      `select s.id as student_id, s.name, exists(select 1 from quiz_responses r where r.quiz_id = p.quiz_id and r.student_id = s.id) as submitted
+       from quiz_participants p join students s on s.id = p.student_id where p.quiz_id = $1 and p.token_hash = $2 and s.deleted_at is null`,
+      [quizId, hashKey(key)],
+    );
+  }
+
+  async submit(token: string, ip: string, body: Record<string, unknown>, joinKey?: unknown): Promise<SubmitResult> {
     if (!perIp.allow(ip)) return { ok: false, status: 429, message: '잠시 뒤에 다시 내 주세요.' };
     const quiz = await this.byToken(token);
     if (!quiz) return { ok: false, status: 404, message: '없는 퀴즈입니다. 주소를 다시 확인하세요.' };
@@ -280,10 +387,19 @@ export class QuizzesService {
     if (!perQuizIp.allow(`${quiz.id}:${ip}`)) return { ok: false, status: 429, message: '잠시 뒤에 다시 내 주세요.' };
     // 숨은 칸에 글이 있으면 사람이 아니다 — 받은 척만 한다
     if (typeof body.homepage === 'string' && body.homepage.trim()) return { ok: true };
-    const name = String(body.name ?? '')
-      .replace(/[\u0000-\u001f\u007f<>]/g, '')
-      .trim()
-      .slice(0, QUIZ_NAME_MAX);
+    // 명단 입장: 이 기기의 입장 열쇠로 학생을 정한다(이름 칸 없음)
+    let student: Participant | null = null;
+    if (quiz.entry === 'roster') {
+      student = await this.participant(quiz.id, joinKey);
+      if (!student) return { ok: false, status: 403, message: '먼저 이름으로 들어와 주세요(다른 기기에서 같은 이름으로 들어왔으면 그 기기로 내요).' };
+      if (student.submitted) return { ok: false, status: 409, message: '이미 냈어요.' };
+    }
+    const name = student
+      ? student.name
+      : String(body.name ?? '')
+          .replace(/[\u0000-\u001f\u007f<>]/g, '')
+          .trim()
+          .slice(0, QUIZ_NAME_MAX);
     if (!name) return { ok: false, status: 400, message: '번호나 별명을 적어 주세요.' };
     const raw: Record<string, unknown> = {};
     for (const q of quiz.spec.questions) raw[q.id] = body[q.id];
@@ -299,11 +415,26 @@ export class QuizzesService {
       if (!live || effectiveStatus(live) !== 'open') return 'closed' as const;
       const n = (await q.one<{ n: number }>('select count(*)::int as n from quiz_responses where quiz_id = $1', [quiz.id]))?.n ?? 0;
       if (n >= live.max_responses) return 'full' as const;
-      await q.query('insert into quiz_responses(quiz_id, user_id, name, answers, score) values ($1, $2, $3, $4::jsonb, $5)', [quiz.id, quiz.user_id, name, json(answers), scoreOf(quiz.spec, answers)]);
+      // 명단 입장: 저장 직전에 열쇠가 아직 이 학생 것인지 다시(그 사이 선생님이 풀어 줬거나 명단에서 뺐으면 받지 않음 — 코덱스 검토)
+      if (student) {
+        const still = await q.one(
+          'select 1 from quiz_participants p join students s on s.id = p.student_id where p.quiz_id = $1 and p.student_id = $2 and p.token_hash = $3 and s.deleted_at is null for update of p',
+          [quiz.id, student.student_id, hashKey(String(joinKey))],
+        );
+        if (!still) return 'gone' as const;
+      }
+      // 한 학생은 한 번(고유 색인) — 두 기기로 동시에 내도 하나만
+      const r = await q.query(
+        'insert into quiz_responses(quiz_id, user_id, name, answers, score, student_id) values ($1, $2, $3, $4::jsonb, $5, $6) on conflict (quiz_id, student_id) where student_id is not null do nothing returning id',
+        [quiz.id, quiz.user_id, name, json(answers), scoreOf(quiz.spec, answers), student?.student_id ?? null],
+      );
+      if (r.length === 0) return 'dup' as const;
       return 'ok' as const;
     });
     if (inserted === 'closed') return { ok: false, status: 410, message: '이 퀴즈는 마감됐습니다.' };
     if (inserted === 'full') return { ok: false, status: 409, message: '응답이 꽉 찼습니다. 선생님께 알려 주세요.' };
+    if (inserted === 'dup') return { ok: false, status: 409, message: '이미 냈어요.' };
+    if (inserted === 'gone') return { ok: false, status: 403, message: '입장이 풀렸어요. 다시 이름으로 들어와 주세요.' };
     return { ok: true };
   }
 }

@@ -5,9 +5,9 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { LESSON_SECTION_LABEL, qrMatrix, qrSvgPath, renderLessonHtml, type BlockDto, type LessonDto, type LessonSpec } from '@jarvis/shared';
+import { a2zFontCss, LESSON_SECTION_LABEL, qrMatrix, qrSvgPath, renderLessonHtml, type BlockDto, type LessonDto, type LessonSpec } from '@jarvis/shared';
 import { Icon } from '../components/Icon';
-import { Button, Empty, Notice, Sheet, Tag } from '../components/ui';
+import { Button, ClassSheet, Empty, Notice, Sheet, Tag } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { LOCAL_TRACK } from '../lib/edition';
 import { queryClient } from '../lib/data';
@@ -22,7 +22,14 @@ function LessonFrame({ lesson, view, className }: { lesson: LessonDto; view: 'te
   const free = lesson.mode === 'free';
   if (LOCAL_TRACK) {
     if (free || !lesson.spec) return <Notice tone="info">움직이는 수업자료(자유 HTML)는 서버판에서 돌아갑니다.</Notice>;
-    return <iframe title={lesson.title} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={renderLessonHtml(lesson.spec, view)} className={className} />;
+    return (
+      <iframe
+        title={lesson.title}
+        sandbox="allow-popups allow-popups-to-escape-sandbox"
+        srcDoc={renderLessonHtml(lesson.spec, view, '', a2zFontCss(new URL('fonts/', document.baseURI).href))}
+        className={className}
+      />
+    );
   }
   return (
     <iframe
@@ -82,7 +89,7 @@ function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
   }, [spec.sections.length, onExit]);
   const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
   return (
-    <div className="fixed inset-0 z-[80] flex flex-col bg-[#f4f2ea] text-[#2d3320]" data-stepper>
+    <div className="fixed inset-0 z-[80] flex flex-col bg-ground text-ink" data-stepper>
       <div className="flex items-center gap-3 px-6 py-3">
         <span className="text-lg font-bold">{spec.title}</span>
         <span className="flex-1" />
@@ -90,7 +97,7 @@ function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
           <button
             type="button"
             onClick={() => setLeft(s?.minutes ? s.minutes * 60 : null)}
-            className={`rounded-full px-4 py-1 text-2xl font-bold tabular-nums ${left <= 0 ? 'bg-danger text-white' : 'bg-white'}`}
+            className={`rounded-full px-4 py-1 text-2xl font-bold tabular-nums ${left <= 0 ? 'bg-danger text-white' : 'bg-card'}`}
             title="눌러서 다시"
           >
             ⏱ {left <= 0 ? '끝!' : mmss(left)}
@@ -106,7 +113,7 @@ function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
             <p className="text-[2.2vw] text-sub">{[spec.subject, spec.grade, spec.unit].filter(Boolean).join(' · ')}</p>
             <h1 className="mt-2 text-[4.5vw] leading-tight font-bold">{spec.title}</h1>
             {spec.goals.length > 0 && (
-              <div className="mt-[4vh] rounded-3xl border-4 border-[#e9d98a] bg-[#fffbea] p-[2vw]">
+              <div className="mt-[4vh] rounded-xl border border-l-8 border-line border-l-bar bg-card p-[2vw]">
                 <p className="text-[2.2vw] font-bold">🎯 오늘의 목표</p>
                 <ul className="mt-2 list-disc pl-[3vw] text-[2.6vw]">
                   {spec.goals.map((g) => (
@@ -208,7 +215,7 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
   return (
     <>
       {stepping && lesson.spec && <Stepper spec={lesson.spec} onExit={() => setStepping(false)} />}
-      <Sheet title={lesson.title} icon="image" onClose={close} width={1100} huge flush>
+      <ClassSheet title={lesson.title} icon="image" onClose={close} width={1100} huge flush>
         <div className="flex h-full flex-col" data-lesson-panel>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-rule px-3 py-2">
             <div role="tablist" className="flex rounded-full bg-ground p-0.5 text-sm">
@@ -285,7 +292,7 @@ export function LessonPanel({ lessonId }: { lessonId: string }) {
             )}
           </div>
         </div>
-      </Sheet>
+      </ClassSheet>
     </>
   );
 }

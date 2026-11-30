@@ -29,10 +29,10 @@ button{width:100%;min-height:58px;font-size:1.15rem;font-weight:800;color:#fff;b
 .big{font-size:3rem;text-align:center;margin:8px 0}
 `;
 
-const page = (title: string, body: string): string =>
-  `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${esc(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+const page = (title: string, body: string, refresh = 0): string =>
+  `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">${refresh > 0 ? `<meta http-equiv="refresh" content="${refresh}">` : ''}<title>${esc(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
 
-export function renderQuizPage(spec: QuizSpec, opts: { already?: boolean; error?: string; name?: string; answers?: Record<string, string> } = {}): string {
+export function renderQuizPage(spec: QuizSpec, opts: { already?: boolean; error?: string; name?: string; answers?: Record<string, string>; who?: string } = {}): string {
   const qs = spec.questions
     .map((q, i) => {
       // 문항 id 는 우리가 매기지만(q1…) 가져온 자료에서 올 수도 있어 속성에도 escape(코덱스 검토)
@@ -55,7 +55,10 @@ export function renderQuizPage(spec: QuizSpec, opts: { already?: boolean; error?
       (opts.error ? `<div class="card err">${esc(opts.error)}</div>` : '') +
       (opts.already ? `<div class="card warn">이 기기에서 이미 한 번 냈어요. 다른 친구라면 그대로 풀어서 내면 됩니다.</div>` : '') +
       `<form method="post" autocomplete="off">` +
-      `<div class="card"><p class="q">번호나 별명</p><input type="text" name="name" maxlength="${QUIZ_NAME_MAX}" required value="${esc(opts.name ?? '')}" placeholder="예: 12번"><p class="meta">이름 대신 번호나 별명을 적어요.</p></div>` +
+      // 명단 입장(2026-11-30): 이름은 들어올 때 이미 확인 — 칸 없이 누구로 내는지만
+      (opts.who
+        ? `<div class="card"><p class="meta">이름</p><p class="q" style="margin:0">${esc(opts.who)}</p></div>`
+        : `<div class="card"><p class="q">번호나 별명</p><input type="text" name="name" maxlength="${QUIZ_NAME_MAX}" required value="${esc(opts.name ?? '')}" placeholder="예: 12번"><p class="meta">이름 대신 번호나 별명을 적어요.</p></div>`) +
       `<div class="hp" aria-hidden="true"><input type="text" name="homepage" tabindex="-1"></div>` +
       qs +
       `<button type="submit">제출하기</button></form>`,
@@ -68,4 +71,26 @@ export function renderQuizDone(title: string): string {
 
 export function renderQuizMessage(title: string, message: string): string {
   return page(title, `<div class="card"><h1>${esc(title)}</h1><p>${esc(message)}</p></div>`);
+}
+
+/** 명단 입장(2026-11-30): 이름 적기 — 선생님이 입력한 명단의 이름과 같아야 들어온다 */
+export function renderJoinPage(title: string, opts: { error?: string; name?: string } = {}): string {
+  return page(
+    title,
+    `<h1>${esc(title)}</h1>` +
+      (opts.error ? `<div class="card err">${esc(opts.error)}</div>` : '') +
+      `<form method="post" action="" autocomplete="off" class="card" style="margin:0">` +
+      `<p class="q">내 이름</p><input type="text" name="name" maxlength="${QUIZ_NAME_MAX}" required autofocus value="${esc(opts.name ?? '')}" placeholder="예: 김민수">` +
+      `<p class="meta">선생님이 입력한 명단과 똑같이 적어요(띄어쓰기는 괜찮아요).</p>` +
+      `<input type="hidden" name="join" value="1"><button type="submit" style="margin-top:12px">들어가기</button></form>`,
+  );
+}
+
+/** 명단 입장(2026-11-30): 들어와서 선생님이 시작하기를 기다림 — 스크립트 없이 3초마다 새로 고침 */
+export function renderWaitingPage(title: string, name: string): string {
+  return page(
+    title,
+    `<div class="card" style="text-align:center"><p class="big">⏳</p><h1>${esc(name)}, 들어왔어요</h1><p>선생님이 시작하면 문제가 나와요.<br>이 화면을 그대로 두세요.</p><p class="meta">${esc(title)}</p></div>`,
+    3,
+  );
 }

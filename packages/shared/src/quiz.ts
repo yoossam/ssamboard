@@ -33,7 +33,10 @@ export interface QuizSpec {
   questions: QuizQuestion[];
 }
 
-export type QuizStatus = 'open' | 'closed';
+/** waiting: 명단 입장(대기실) — 학생은 이름으로 들어와 기다리고 문제는 아직 안 보임. 교사가 [시작]하면 open(2026-11-30) */
+export type QuizStatus = 'waiting' | 'open' | 'closed';
+/** open: 누구나 번호·별명으로(예전 방식), roster: 교사가 입력한 학생 명단의 이름과 같아야 입장(2026-11-30) */
+export type QuizEntry = 'open' | 'roster';
 export interface QuizDto {
   id: string;
   title: string;
@@ -53,6 +56,8 @@ export interface QuizDto {
   public_link: boolean;
   /** 방금 한 일에 덧붙일 말(예: 구글에서 응답 받기를 끄지 못함) */
   note?: string;
+  /** 들어오는 방법 */
+  entry: QuizEntry;
 }
 
 export const QUIZ_SOURCES = ['board', 'google'] as const;
@@ -75,6 +80,8 @@ export interface QuizQuestionStat {
 export interface QuizResponseDto {
   id: string;
   name: string;
+  /** 명단 입장 퀴즈: 어느 학생의 응답인지 */
+  student_id?: string | null;
   score: number;
   hidden: boolean;
   created_at: string;
@@ -89,6 +96,17 @@ export interface QuizStats {
   avg_score: number | null;
   questions: QuizQuestionStat[];
   responses: QuizResponseDto[];
+  /** 명단 입장 퀴즈: 명단 학생마다 들어왔는지·냈는지·점수(교사 화면만) */
+  roster?: QuizRosterRow[];
+}
+
+export interface QuizRosterRow {
+  student_id: string;
+  name: string;
+  number: number | null;
+  joined: boolean;
+  submitted: boolean;
+  score: number | null;
 }
 
 type Check = { ok: true; spec: QuizSpec } | { ok: false; error: string };

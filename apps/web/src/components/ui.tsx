@@ -245,6 +245,61 @@ export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?
   );
 }
 
+/**
+ * 수업 보드의 큰 화면(2026-11-30 선생님 "수업에서 크게 수업하기를 누르면 화면 전체 모드 — 업무와는 결이 다르다").
+ * 창이 아니라 화면 전체를 덮고, 열 때 브라우저 전체 화면도 켠다(교실 TV). 닫으면 전체 화면도 끈다.
+ */
+export function Stage({ title, icon, onClose, children, flush }: { title: string; icon?: string; onClose: () => void; children: ReactNode; flush?: boolean }) {
+  const [full, setFull] = useState(typeof document !== 'undefined' && !!document.fullscreenElement);
+  useEffect(() => {
+    const el = document.documentElement;
+    // 누른 직후라 브라우저가 허락한다(안 되면 화면 덮기만)
+    if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(() => undefined);
+    const onChange = () => setFull(!!document.fullscreenElement);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.fullscreenElement) {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      window.removeEventListener('keydown', onKey);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+    };
+  }, []);
+  const toggle = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch(() => undefined);
+  return (
+    <div role="dialog" aria-modal="true" aria-label={title} className="anim-fade fixed inset-0 z-40 flex flex-col bg-ground" data-stage>
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-rule bg-card px-4">
+        {icon && <Icon name={icon} size={20} className="shrink-0 text-accent" />}
+        <h2 className="min-w-0 flex-1 truncate text-lg font-bold">{title}</h2>
+        <Button icon="expand" onClick={() => void toggle()}>
+          {full ? '창 크기로' : '전체 화면'}
+        </Button>
+        <Button icon="close" onClick={onClose}>
+          닫기
+        </Button>
+      </div>
+      <div className={`min-h-0 flex-1 overflow-auto ${flush ? '' : 'p-4 md:p-8'}`}>{children}</div>
+    </div>
+  );
+}
+
+/** 수업 보드면 화면 전체(Stage), 업무 보드면 창(Sheet) */
+export function ClassSheet(props: Parameters<typeof Sheet>[0]) {
+  const kind = useApp((s) => s.boardKind);
+  return kind === 'class' ? (
+    <Stage title={props.title} icon={props.icon} onClose={props.onClose} flush={props.flush}>
+      {props.children}
+    </Stage>
+  ) : (
+    <Sheet {...props} />
+  );
+}
+
 export function Toasts() {
   const toasts = useApp((s) => s.toasts);
   const drop = useApp((s) => s.dropToast);

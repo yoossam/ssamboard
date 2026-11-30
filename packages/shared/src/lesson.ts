@@ -152,6 +152,13 @@ export function checkFreeHtml(html: unknown): { ok: true; html: string } | { ok:
 }
 
 /** 자유 HTML 을 띄울 때 함께 거는 보안 정책(틀 안 문서 첫머리 meta, 공개 페이지는 HTTP 머리글 + sandbox) */
+/** 에이투지체 @font-face — 글꼴 파일 주소로(드라이브판: 서버가 없어 문서에 넣지 못함). 서버판은 view-frame.ts embeddedFontCss(data:) */
+export function a2zFontCss(base: string): string {
+  const b = base.endsWith('/') ? base : `${base}/`;
+  const face = (file: string, weight: string) => `@font-face{font-family:'A2Z';font-style:normal;font-weight:${weight};font-display:swap;src:url('${b}${file}') format('woff2')}`;
+  return face('a2z-400.woff2', '1 500') + face('a2z-500.woff2', '501 1000');
+}
+
 export const LESSON_FREE_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'; webrtc 'block'";
 
@@ -164,9 +171,11 @@ export function freeWrapperHtml(title: string, rawUrl: string): string {
 }
 export const FREE_WRAPPER_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'";
 
-/** 자유 HTML 에 보안 정책 meta 를 맨 앞에 넣는다(AI 가 쓴 정책이 있어도 둘 다 지켜져 더 좁아질 뿐) */
-export function wrapFreeHtml(html: string): string {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${LESSON_FREE_CSP}"><meta name="referrer" content="no-referrer">`;
+/** 자유 HTML 에 보안 정책 meta 와 쌤보드 글꼴을 맨 앞에 넣는다(AI 가 쓴 정책이 있어도 둘 다 지켜져 더 좁아질 뿐) */
+export function wrapFreeHtml(html: string, fontCss = ''): string {
+  // 쌤보드 글꼴을 넣어 두고 기본 글꼴로(AI 가 쓴 font-family 가 있으면 그것이 이김 — :where 는 가장 약함)
+  const font = `<style>${fontCss}:where(html){font-family:'A2Z','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;font-synthesis-weight:none}</style>`;
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${LESSON_FREE_CSP}"><meta name="referrer" content="no-referrer">${font}`;
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}${meta}`);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8">${meta}<meta name="viewport" content="width=device-width, initial-scale=1"></head><body>${html}</body></html>`;
 }
@@ -195,31 +204,37 @@ function qrSvg(url: string): string {
   return `<svg class="qr" viewBox="-2 -2 ${size + 4} ${size + 4}" role="img" aria-label="QR 코드"><rect x="-2" y="-2" width="${size + 4}" height="${size + 4}" fill="#fff"/><path d="${d}" fill="#111"/></svg>`;
 }
 
+/*
+ * 수업자료 디자인(2026-11-30 선생님 "수업자료의 글자체와 디자인을 쌤보드와 같게"): 글꼴 에이투지체(A2Z — 문서 안에 넣음, view-frame.ts 와 같은 방법),
+ * 색·모서리는 쌤보드 화면의 Astryx 말차 테마(apps/web/src/styles.css @theme) — 바꾸면 함께 바꾼다. 모서리 역할: 칩 6 · 부품 10 · 카드 12 · 창 24.
+ */
 const LESSON_CSS = `
-*{box-sizing:border-box}html{font-size:18px}body{margin:0;background:#f4f2ea;color:#2d3320;font-family:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+:root{--ground:#f0f0e0;--card:#fff;--line:#dce3ce;--rule:#e9eddd;--ink:#3e481d;--sub:#5a6b2a;--tag:#e8ebd6;--bar:#a8bf6a}
+*{box-sizing:border-box}html{font-size:18px}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:'A2Z','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;font-synthesis-weight:none;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
 main{max-width:900px;margin:0 auto;padding:28px 16px 48px}
-.head{background:#3e4a1f;color:#fff;border-radius:24px;padding:26px 26px 22px;margin-bottom:16px}
-.head .meta{opacity:.85;font-size:.9rem;margin:0 0 6px}.head h1{margin:0;font-size:1.8rem;line-height:1.3}
-.goals{background:#fffbea;border:2px solid #e9d98a;border-radius:18px;padding:14px 18px;margin:0 0 16px}.goals b{display:block;margin-bottom:4px}
+.head{background:var(--ink);color:#fff;border-radius:24px;padding:26px 28px 22px;margin-bottom:16px}
+.head .meta{opacity:.8;font-size:.9rem;margin:0 0 6px}.head h1{margin:0;font-size:1.8rem;line-height:1.3;font-weight:500}
+.goals{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--bar);border-radius:12px;padding:14px 18px;margin:0 0 16px}.goals b{display:block;margin-bottom:4px;font-weight:500}
 .goals ul{margin:0;padding-left:1.2em}
-.sec{background:#fff;border:1px solid #dfe3d0;border-radius:20px;padding:18px 20px;margin:0 0 14px;page-break-inside:avoid}
-.sec h2{display:flex;align-items:center;gap:8px;font-size:1.3rem;margin:0 0 8px}.sec h2 .k{font-size:.8rem;font-weight:600;color:#5a6b2a;background:#eef2df;border-radius:999px;padding:2px 10px}
-.sec h2 .t{margin-left:auto;font-size:.85rem;font-weight:600;color:#5a6b2a}
+.sec{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:0 0 14px;page-break-inside:avoid}
+.sec h2{display:flex;align-items:center;gap:8px;font-size:1.3rem;font-weight:500;margin:0 0 8px}.sec h2 .k{font-size:.78rem;color:var(--sub);background:var(--tag);border-radius:6px;padding:2px 9px}
+.sec h2 .t{margin-left:auto;font-size:.85rem;color:var(--sub)}
 .sec p{margin:0 0 10px}.sec ul,.sec ol{margin:0 0 10px;padding-left:1.4em}.sec li{margin:2px 0}
-.steps li{margin:6px 0;padding-left:4px}.qs li{margin:8px 0}.qs .a{display:block;color:#7a5b00;font-size:.92rem;margin-top:2px}
-.links a{color:#3e4a1f;font-weight:600}.quiz{display:flex;gap:16px;align-items:center}.quiz .qr{width:140px;height:140px;flex:none}
-.note{background:#eef4ff;border-left:4px solid #6b8cff;border-radius:8px;padding:8px 12px;font-size:.9rem;margin-top:8px}
-.ai{display:inline-block;font-size:.72rem;font-weight:700;color:#8a5a00;background:#fff3cd;border-radius:6px;padding:1px 6px;margin-left:6px}
-.src{color:#6b7355;font-size:.8rem;margin-top:4px}
-footer{text-align:center;color:#6b7355;font-size:.8rem;margin-top:18px}
+.steps li{margin:6px 0;padding-left:4px}.steps li::marker{color:var(--sub);font-weight:500}.qs li{margin:8px 0}.qs .a{display:block;color:#7a5b00;font-size:.92rem;margin-top:2px}
+.links a{color:var(--ink);font-weight:500;text-decoration-color:var(--bar);text-underline-offset:3px}.quiz{display:flex;gap:16px;align-items:center}.quiz .qr{width:140px;height:140px;flex:none;border-radius:10px}
+.note{background:var(--rule);border-left:4px solid var(--bar);border-radius:10px;padding:8px 12px;font-size:.9rem;margin-top:8px}
+.ai{display:inline-block;font-size:.72rem;color:#8a5a00;background:#fff3cd;border-radius:6px;padding:1px 6px;margin-left:6px}
+.src{color:var(--sub);font-size:.8rem;margin-top:4px}
+footer{text-align:center;color:var(--sub);font-size:.8rem;margin-top:18px}
 @media print{body{background:#fff}main{padding:0}.head{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 `;
 
 /**
  * 틀 방식 수업자료 → HTML 한 장(스크립트 없음). view: teacher(정답·메모 보임) / student(뺌).
- * quizBase 는 /q/ 상대 주소를 QR 로 그릴 때 앞에 붙일 서버 주소.
+ * quizBase 는 /q/ 상대 주소를 QR 로 그릴 때 앞에 붙일 서버 주소. fontCss 는 에이투지체 @font-face(서버는 data: 로 넣고, 드라이브판은 주소로).
  */
-export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', quizBase = ''): string {
+export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', quizBase = '', fontCss = ''): string {
   const meta = [spec.subject, spec.grade, spec.unit, spec.lesson_no && `${spec.lesson_no}차시`, spec.minutes && `${spec.minutes}분`].filter(Boolean).join(' · ');
   const sec = spec.sections
     .map((s) => {
@@ -239,7 +254,7 @@ export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', 
     })
     .join('');
   const goals = spec.goals.length ? `<div class="goals"><b>🎯 오늘의 목표</b><ul>${spec.goals.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></div>` : '';
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(spec.title)}</title><style>${LESSON_CSS}</style></head><body><main><header class="head">${meta ? `<p class="meta">${esc(meta)}</p>` : ''}<h1>${esc(spec.title)}</h1></header>${goals}${sec}<footer>쌤보드 수업자료${view === 'teacher' ? ' · 교사용(정답·메모 포함)' : ''}</footer></main></body></html>`;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(spec.title)}</title><style>${fontCss}${LESSON_CSS}</style></head><body><main><header class="head">${meta ? `<p class="meta">${esc(meta)}</p>` : ''}<h1>${esc(spec.title)}</h1></header>${goals}${sec}<footer>쌤보드 수업자료${view === 'teacher' ? ' · 교사용(정답·메모 포함)' : ''}</footer></main></body></html>`;
 }
 
 export interface LessonDto {

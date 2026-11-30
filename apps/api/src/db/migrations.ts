@@ -629,4 +629,36 @@ create table refs (
 create index refs_user on refs(user_id, created_at) where deleted_at is null;
 `,
   },
+  {
+    // 학생 명단·명단 입장 퀴즈(2026-11-30 선생님 "명단 이름과 똑같아야 입장, 다 들어오면 시작, 결과는 DB 에 — 나중에 평가까지").
+    // 응답은 학생(student_id)에 잇는다. 명단에서 지운 학생은 deleted_at(기록은 남김), 같은 이름으로 다시 넣으면 그 줄을 되살린다.
+    name: '022_students',
+    sql: /* sql */ `
+create table students (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  name text not null,
+  name_key text not null,
+  number int,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+create unique index students_user_key on students(user_id, name_key);
+alter table quizzes drop constraint if exists quizzes_status_check;
+alter table quizzes add constraint quizzes_status_check check (status in ('waiting', 'open', 'closed'));
+alter table quizzes add column entry text not null default 'open' check (entry in ('open', 'roster'));
+create table quiz_participants (
+  id uuid primary key default gen_random_uuid(),
+  quiz_id uuid not null references quizzes(id) on delete cascade,
+  user_id uuid not null references users(id) on delete cascade,
+  student_id uuid not null references students(id) on delete cascade,
+  token_hash text not null,
+  joined_at timestamptz not null default now(),
+  unique (quiz_id, student_id)
+);
+alter table quiz_responses add column student_id uuid references students(id) on delete set null;
+create unique index quiz_responses_student on quiz_responses(quiz_id, student_id) where student_id is not null;
+`,
+  },
 ];

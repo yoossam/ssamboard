@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { embeddedFontCss } from '../boards/view-frame';
 import { Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/common';
 import { FREE_WRAPPER_CSP, freeWrapperHtml, LESSON_FREE_CSP, renderLessonHtml, wrapFreeHtml, type LessonDto, type LessonSpec } from '@jarvis/shared';
 import type { Response } from 'express';
@@ -5,6 +7,9 @@ import { Auth, Public, type AuthCtx } from '../auth/auth.types';
 import { notFound, uuid } from '../common/http';
 import { config } from '../config';
 import { LessonsService } from './lessons.service';
+
+/** 쌤보드 글꼴(에이투지체)을 문서 안에 — AI 화면 틀과 같은 방법(격리 틀에서도 따로 받지 않게) */
+const lessonFontCss = () => embeddedFontCss(join(config.webDist, 'fonts'));
 
 /** 자유 HTML 안쪽 문서 — CSP sandbox(다른 출처)·네트워크·폼·바깥 그림 막기. 겉 문서(같은 출처)에서만 띄운다 */
 function sendFreeRaw(res: Response, html: string): void {
@@ -14,7 +19,7 @@ function sendFreeRaw(res: Response, html: string): void {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Content-Security-Policy', `sandbox allow-scripts; ${LESSON_FREE_CSP}; frame-ancestors 'self'`);
-  res.type('html').send(wrapFreeHtml(html));
+  res.type('html').send(wrapFreeHtml(html, lessonFontCss()));
 }
 
 /**
@@ -39,8 +44,8 @@ export function sendLesson(
     res.type('html').send(freeWrapperHtml(doc.title ?? '수업자료', rawUrl ?? ''));
     return;
   }
-  res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors ${ancestors}`);
-  res.type('html').send(renderLessonHtml(doc.spec as LessonSpec, view, config.publicUrl));
+  res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors ${ancestors}`);
+  res.type('html').send(renderLessonHtml(doc.spec as LessonSpec, view, config.publicUrl, lessonFontCss()));
 }
 
 @Controller('lessons')

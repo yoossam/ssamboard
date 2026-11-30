@@ -33,7 +33,8 @@ export type Panel =
   | { kind: 'week' }
   | { kind: 'lesson'; lessonId: string }
   | { kind: 'lessons' }
-  | { kind: 'refs' };
+  | { kind: 'refs' }
+  | { kind: 'students' };
 
 export type SettingsTab = 'general' | 'ai' | 'menu' | 'memory' | 'security' | 'connect' | 'devices' | 'drive' | 'data';
 export type AiLayout = 'modal' | 'panel';
