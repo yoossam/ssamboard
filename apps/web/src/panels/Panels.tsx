@@ -532,6 +532,21 @@ function TaskBig({ item }: { item: TaskDto }) {
     if (dirty && !window.confirm('저장하지 않은 고침이 있습니다. 닫을까요?')) return;
     close();
   };
+  // 끝내기·다시 열기 — 담당 사업 블록은 앞 체크칸이 없어(잘못 눌러 사라지던 것) 여기서 끝낸다(2026-11-30 선생님)
+  const finish = async () => {
+    if (dirty && !window.confirm('저장하지 않은 고침이 있습니다. 저장하지 않고 끝낼까요?')) return;
+    setBusy(true);
+    try {
+      await api.patch(`/tasks/${item.id}`, { status: item.status === 'done' ? 'open' : 'done' });
+      await refresh('tasks');
+      toast(item.status === 'done' ? '다시 열었습니다' : '끝냈습니다');
+      close();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Sheet
       title={item.title}
@@ -544,6 +559,9 @@ function TaskBig({ item }: { item: TaskDto }) {
         <div className="flex items-center gap-2">
           <Button icon="trash" tone="danger" disabled={busy} onClick={remove}>
             삭제
+          </Button>
+          <Button icon={item.status === 'done' ? 'undo' : 'check'} disabled={busy} onClick={finish}>
+            {item.status === 'done' ? '다시 열기' : '끝냄'}
           </Button>
           <span className="flex-1" />
           <Button icon="sparkle" disabled={busy || !note.trim()} onClick={() => openAi(`할 일 "${title.trim()}"의 진행 기록을 짧게 요약하고, 다음에 할 일을 뽑아 줘`, note.slice(0, 20000))}>

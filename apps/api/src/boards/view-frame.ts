@@ -277,7 +277,10 @@ th{position:sticky;top:0;background:var(--card);color:var(--sub);font-weight:600
 th:last-child,td:last-child{padding-right:0}
 th.num,td.num{text-align:right;white-space:nowrap}
 progress,meter{accent-color:var(--accent)}
+.ssam-flow{display:flex;align-items:flex-start}
 `;
+// 긴 표가 화면 너비보다 훨씬 좁으면(크게 보기 창 등) 줄을 여러 단으로 나눠 나란히 놓는다(신문 단처럼, 2026-11-30 선생님
+// "오른쪽 공백이 너무 크다, 창 크기에 맞게"). 단마다 머리줄을 다시 달고, 단 사이 간격으로 남는 너비를 고르게 나눈다.
 // 표 기본 모양(2026-11-30 선생님 "여백이 넓고 기준이 없어 화면을 꽉 채운다"): 바깥 여백, 칸은 내용 폭만큼(표를 늘리지 않음),
 // 숫자 칸은 오른쪽·같은 폭 숫자, 촘촘한 줄, 머리줄은 스크롤해도 위에. AI 의 css 가 뒤에 붙으므로 AI 가 따로 정하면 그것이 이긴다.
 // render 가 받는 size 는 이 바깥 여백을 뺀 크기다(그래프가 넘쳐 스크롤이 생기지 않게).
@@ -338,6 +341,24 @@ for(r=0;r<rows.length;r++)for(c=0;c<rows[r].cells.length;c++){cell=rows[r].cells
 v=(cell.textContent||'').trim();if(v===''||v==='-'||v==='–')continue;if(cols[c]!==false)cols[c]=NUM.test(v)}
 for(r=0;r<rows.length;r++)for(c=0;c<rows[r].cells.length;c++)if(cols[c])rows[r].cells[c].classList.add('num')}
 }
+function flowTables(){
+var W=root.clientWidth,ts=Array.prototype.slice.call(root.getElementsByTagName('table'));
+ts.forEach(function(t){
+if(t.parentElement&&t.parentElement.closest('table'))return;
+if(t.tBodies.length!==1)return;
+var body=t.tBodies[0],rows=Array.prototype.slice.call(body.rows),head=t.tHead;
+if(!head&&rows.length&&Array.prototype.every.call(rows[0].cells,function(c){return c.localName==='th'})){head=document.createElement('thead');head.appendChild(rows.shift());t.insertBefore(head,body)}
+if(rows.length<10)return;
+var w=Math.ceil(t.getBoundingClientRect().width);if(!w)return;
+var n=Math.min(4,Math.floor((W+24)/(w+24)),Math.floor(rows.length/5));if(n<2)return;
+var per=Math.ceil(rows.length/n),gap=Math.min(64,Math.floor((W-n*w)/(n-1)));
+var wrap=document.createElement('div');wrap.className='ssam-flow';wrap.style.gap=gap+'px';
+for(var k=0;k<n;k++){var nt=t.cloneNode(false);nt.style.minWidth=w+'px';if(head)nt.appendChild(head.cloneNode(true));
+var nb=document.createElement('tbody');rows.slice(k*per,(k+1)*per).forEach(function(r){nb.appendChild(r)});nt.appendChild(nb);
+if(k===n-1&&t.tFoot)nt.appendChild(t.tFoot);wrap.appendChild(nt)}
+t.parentNode.replaceChild(wrap,t);
+});
+}
 function show(html){
 var doc=new DOMParser().parseFromString('<!doctype html><body>'+html,'text/html');
 if(doc.body.getElementsByTagName('*').length>NODEMAX)throw new Error('too many nodes');
@@ -346,6 +367,7 @@ numCols(doc.body);
 var frag=document.createDocumentFragment();
 while(doc.body.firstChild)frag.appendChild(doc.body.firstChild);
 root.replaceChildren(frag);
+flowTables();
 }
 
 function stop(){if(worker){worker.terminate();worker=null}clearTimeout(watch)}

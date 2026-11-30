@@ -136,11 +136,19 @@ function TasksBody({ block }: { block: BlockDto }) {
         const done = t.status === 'done';
         return (
           <li key={t.id} className={`${rowBase} pr-4 pl-1.5`}>
-            <button type="button" aria-label={done ? '다시 열기' : '완료'} onClick={() => toggleTask(t)} className="flex size-11 shrink-0 items-center justify-center">
-              <span className={`flex size-5 items-center justify-center rounded-md border-2 ${done ? 'border-accent bg-accent text-white' : 'border-field'}`}>
-                {done && <Icon name="check" size={13} />}
+            {f === 'undated' ? (
+              // 담당 사업(마감 없는 연중 일)은 앞을 눌러도 끝나지 않는다 — 잘못 눌러 목록에서 사라지던 것(2026-11-30 선생님).
+              // 끝낼 때는 눌러서 연 창의 [끝냄].
+              <span aria-hidden className="flex size-11 shrink-0 items-center justify-center">
+                <span className="size-1.5 rounded-full bg-sub/60" />
               </span>
-            </button>
+            ) : (
+              <button type="button" aria-label={done ? '다시 열기' : '완료'} onClick={() => toggleTask(t)} className="flex size-11 shrink-0 items-center justify-center">
+                <span className={`flex size-5 items-center justify-center rounded-md border-2 ${done ? 'border-accent bg-accent text-white' : 'border-field'}`}>
+                  {done && <Icon name="check" size={13} />}
+                </span>
+              </button>
+            )}
             <button type="button" onClick={() => open({ kind: 'task', taskId: t.id })} className={`min-w-0 flex-1 truncate text-left ${done ? 'text-sub line-through' : ''}`}>
               {t.title}
             </button>
