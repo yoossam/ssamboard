@@ -40,8 +40,9 @@ describe('수업자료 틀 방식', () => {
     assert.ok(t.includes('서로 끌어당긴다') && t.includes('실험 키트'));
     assert.ok(!st.includes('서로 끌어당긴다') && !st.includes('실험 키트'));
     // 학생용은 퀴즈를 페이지 안에서 바로 풀고(쌤보드 퀴즈 틀), 교사용(교실 TV)은 QR(2026-11-30)
-    assert.ok(st.includes('class="quizframe"') && st.includes('src="https://example.com/q/AbCdEfGh12345"') && !st.includes('<svg class="qr"'));
-    assert.ok(t.includes('<svg class="qr"') && !t.includes('class="quizframe"'));
+    assert.ok(st.includes('class="quizframe"') && st.includes('src="https://example.com/q/AbCdEfGh12345"') && !st.includes('class="qz"'));
+    // 교사용 퀴즈 QR 은 누르면 화면 가득(스크립트 없이 details — 2026-11-30)
+    assert.ok(t.includes('<details class="qz">') && t.includes('class="big"') && !t.includes('class="quizframe"'));
     assert.ok(!/<script/i.test(st));
   });
 });
@@ -125,13 +126,13 @@ describe('쪽 범위 막기', () => {
 });
 
 describe('수업자료 링크·QR(2026-11-30)', () => {
-  it("quiz_url 'auto' 를 받고, 페이지 QR 은 모서리에(인쇄 때 숨김)", () => {
+  it("quiz_url 'auto' 를 받고, 페이지 QR 은 왼쪽 메뉴 아래 카드에(누르면 크게, 인쇄 때 숨김)", () => {
     const c = checkLessonSpec({ title: 't', goals: [], sections: [{ kind: 'quiz', title: 'q', quiz_url: 'auto' }] });
     assert.ok(c.ok);
     if (!c.ok) return;
     const t = renderLessonHtml(c.spec, 'teacher', '', '', 'https://example.com/l/abcdefghijklmnop');
-    assert.ok(t.includes('class="qrc"') && t.includes('example.com/l/abcdefghijklmnop') && t.includes('@media print{.qrc{display:none}}'));
-    assert.ok(!renderLessonHtml(c.spec, 'teacher').includes('class="qrc"'));
+    assert.ok(t.includes('class="qrbox"') && t.includes('example.com/l/abcdefghijklmnop') && /@media print\{[^@]*\.side \.qrbox[^}]*display:none/.test(t));
+    assert.ok(!renderLessonHtml(c.spec, 'teacher').includes('class="qrbox"'));
     const w = freeWrapperHtml('t', '/l/x/raw', 'https://example.com/l/x');
     assert.ok(w.includes('class="qrc"') && !/<script/i.test(w));
   });
