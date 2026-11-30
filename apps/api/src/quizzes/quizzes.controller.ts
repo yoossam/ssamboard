@@ -74,7 +74,7 @@ const doneCookie = (token: string) => `qd_${token.slice(0, 12)}`;
 const joinCookie = (token: string) => `qp_${token.slice(0, 12)}`;
 
 function send(res: Response, status: number, html: string): void {
-  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"); // 수업자료 페이지(같은 주소) 안에서 바로 풀게(2026-11-30)
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Cache-Control', 'no-store');
   // same-origin: 바깥으로는 주소를 흘리지 않고, 우리 폼의 POST 에는 Origin 이 제대로 붙는다(no-referrer 면 Origin: null 이 와서 바깥 제출과 가릴 수 없다 — 코덱스 재검토)

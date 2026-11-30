@@ -10,7 +10,7 @@ import { Icon } from '../components/Icon';
 import { Button, ClassSheet, Empty, Notice, Sheet, Tag } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { LOCAL_TRACK } from '../lib/edition';
-import { queryClient } from '../lib/data';
+import { queryClient, refresh } from '../lib/data';
 import { useApp } from '../lib/store';
 
 const KEY = ['lessons'] as const;
@@ -45,24 +45,65 @@ function LessonFrame({ lesson, view, className }: { lesson: LessonDto; view: 'te
   );
 }
 
+/**
+ * 보드 위 수업자료는 링크 카드(2026-11-30 선생님 "html 링크를 누르면 새 페이지에서 수업 — 덜 지저분하게").
+ * [수업 열기]는 교사용 페이지(QR 포함)를 새 탭으로, [크게]는 쌤보드 안 큰 창(교실 진행·학생용 보기).
+ */
 export function LessonBody({ block }: { block: BlockDto }) {
   const open = useApp((s) => s.open);
+  const toast = useApp((s) => s.toast);
   const id = typeof block.config.lesson_id === 'string' ? block.config.lesson_id : '';
   const { data, isLoading } = useLessons();
   const lesson = data?.find((l) => l.id === id);
   if (isLoading) return <Empty>불러오는 중</Empty>;
   if (!lesson) return <Empty>수업자료가 없어졌어요(보관함에서 확인)</Empty>;
+  const secs = lesson.spec?.sections ?? [];
+  const has = [
+    secs.length ? `구성 ${secs.length}개` : lesson.mode === 'free' ? '움직이는 활동' : '',
+    secs.some((s) => s.video) ? `영상 ${secs.filter((s) => s.video).length}개` : '',
+    secs.some((s) => s.quiz_url) ? '퀴즈' : '',
+    lesson.spec?.minutes ? `${lesson.spec.minutes}분` : '',
+  ].filter(Boolean);
+  const teacherUrl = LOCAL_TRACK ? null : `/api/lessons/${lesson.id}/frame?view=teacher`;
   return (
-    <div className="flex h-full flex-col" data-lesson-block>
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-rule px-3 py-1.5 text-xs">
-        <Tag tone="accent">{lesson.mode === 'free' ? '움직이는 활동' : '수업자료'}</Tag>
-        {lesson.publish_url && <Tag>{lesson.changed ? '학생 링크(고친 내용 아직 안 보임)' : '학생 링크 열림'}</Tag>}
-        <span className="flex-1" />
-        <Button icon="expand" tone="primary" onClick={() => open({ kind: 'lesson', lessonId: lesson.id })}>
-          크게 · 수업하기
-        </Button>
+    <div className="flex h-full flex-col justify-between gap-2 p-3" data-lesson-block>
+      <div className="min-w-0">
+        <p className="truncate text-xs text-sub">
+          {[lesson.subject, lesson.grade, lesson.unit, lesson.lesson_no && `${lesson.lesson_no}차시`].filter(Boolean).join(' · ') || '수업자료'} ·{' '}
+          {new Date(lesson.created_at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}
+        </p>
+        <p className="mt-0.5 line-clamp-2 text-lg leading-snug font-bold">{lesson.title}</p>
+        {has.length > 0 && <p className="mt-1 text-xs text-sub">{has.join(' · ')}</p>}
       </div>
-      <LessonFrame lesson={lesson} view="teacher" className="min-h-0 w-full flex-1 border-0 bg-white" />
+      <div className="flex flex-wrap gap-1.5">
+        {teacherUrl ? (
+          <Button icon="expand" tone="primary" onClick={() => window.open(teacherUrl, '_blank', 'noopener')}>
+            수업 열기 ↗
+          </Button>
+        ) : (
+          <Button icon="expand" tone="primary" onClick={() => open({ kind: 'lesson', lessonId: lesson.id })}>
+            크게 · 수업하기
+          </Button>
+        )}
+        {lesson.publish_url && (
+          <Button
+            icon="paste"
+            onClick={() =>
+              void navigator.clipboard?.writeText(lesson.publish_url!).then(
+                () => toast('학생 링크를 복사했어요'),
+                () => window.prompt('이 주소를 복사하세요', lesson.publish_url!),
+              )
+            }
+          >
+            학생 링크
+          </Button>
+        )}
+        {teacherUrl && (
+          <Button icon="modal" onClick={() => open({ kind: 'lesson', lessonId: lesson.id })}>
+            크게
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -130,6 +171,18 @@ function Stepper({ spec, onExit }: { spec: LessonSpec; onExit: () => void }) {
             </p>
             <h2 className="mt-1 text-[4vw] leading-tight font-bold">{s.title}</h2>
             {s.body && <p className="mt-[3vh] text-[2.6vw] leading-relaxed whitespace-pre-wrap">{s.body}</p>}
+            {s.video && (
+              <div className="mt-[3vh] aspect-video max-h-[60vh] overflow-hidden rounded-xl bg-black">
+                <iframe
+                  className="size-full border-0"
+                  src={`https://www.youtube-nocookie.com/embed/${s.video.id}?${[s.video.start ? `start=${s.video.start}` : '', s.video.end ? `end=${s.video.end}` : '', 'rel=0'].filter(Boolean).join('&')}`}
+                  title={s.title}
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="encrypted-media; picture-in-picture; fullscreen"
+                  allowFullScreen
+                />
+              </div>
+            )}
             {s.steps && (
               <ol className="mt-[3vh] list-decimal space-y-[1.5vh] pl-[4vw] text-[2.6vw]">
                 {s.steps.map((x, n) => (
@@ -386,6 +439,14 @@ export function LessonsPanel() {
                         <Tag tone="accent">링크</Tag>
                       </a>
                     )}
+                    <button
+                      type="button"
+                      className="shrink-0 text-xs text-sub hover:text-accent"
+                      title="지금 보드에 이 수업자료 카드를 다시 놓아요"
+                      onClick={() => void act(() => api.post('/blocks', { type: 'lesson', title: l.title.slice(0, 60), config: { lesson_id: l.id } }).then(() => refresh('board')), '보드에 놓았어요')}
+                    >
+                      보드에 놓기
+                    </button>
                     <button type="button" className="shrink-0 text-xs text-sub hover:text-accent" onClick={() => void act(() => api.post(`/lessons/${l.id}/duplicate`, {}), '복제했어요')}>
                       복제
                     </button>

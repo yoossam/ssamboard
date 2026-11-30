@@ -39,13 +39,18 @@ export function sendLesson(
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('X-Frame-Options', ancestors === "'none'" ? 'DENY' : 'SAMEORIGIN');
+  // 틀 방식은 주소(도메인)만 보낸다 — 유튜브가 보낸 곳이 없는 넣기 재생을 거절한다(2026-11-30). 경로(학생 링크 열쇠)는 안 보낸다
+  if (doc.mode !== 'free') res.setHeader('Referrer-Policy', 'strict-origin');
   if (doc.mode === 'free') {
     // 겉 문서(스크립트 없음) — 안쪽 틀이 바깥 주소로 가지 못하게 frame-src 'self'
     res.setHeader('Content-Security-Policy', `${FREE_WRAPPER_CSP}; frame-ancestors ${ancestors}`);
     res.type('html').send(freeWrapperHtml(doc.title ?? '수업자료', rawUrl ?? '', selfUrl));
     return;
   }
-  res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors ${ancestors}`);
+  res.setHeader(
+    'Content-Security-Policy',
+    `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'self' https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors ${ancestors}`,
+  );
   res.type('html').send(renderLessonHtml(doc.spec as LessonSpec, view, config.publicUrl, lessonFontCss(), selfUrl));
 }
 

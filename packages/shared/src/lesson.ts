@@ -8,12 +8,13 @@
  */
 import { qrMatrix, qrSvgPath } from './qr';
 
-export const LESSON_SECTION_KINDS = ['intro', 'concept', 'material', 'activity', 'discussion', 'practice', 'quiz', 'wrapup', 'homework'] as const;
+export const LESSON_SECTION_KINDS = ['intro', 'concept', 'material', 'video', 'activity', 'discussion', 'practice', 'quiz', 'wrapup', 'homework'] as const;
 export type LessonSectionKind = (typeof LESSON_SECTION_KINDS)[number];
 export const LESSON_SECTION_LABEL: Record<LessonSectionKind, string> = {
   intro: '도입',
   concept: '핵심 개념',
   material: '자료',
+  video: '영상',
   activity: '활동',
   discussion: '생각 나누기',
   practice: '연습 문제',
@@ -21,7 +22,18 @@ export const LESSON_SECTION_LABEL: Record<LessonSectionKind, string> = {
   wrapup: '정리',
   homework: '과제·다음 차시',
 };
-const SECTION_ICON: Record<LessonSectionKind, string> = { intro: '💡', concept: '📘', material: '🖼️', activity: '🧩', discussion: '💬', practice: '✏️', quiz: '✅', wrapup: '🎯', homework: '📌' };
+const SECTION_ICON: Record<LessonSectionKind, string> = {
+  intro: '💡',
+  concept: '📘',
+  material: '🖼️',
+  video: '🎬',
+  activity: '🧩',
+  discussion: '💬',
+  practice: '✏️',
+  quiz: '✅',
+  wrapup: '🎯',
+  homework: '📌',
+};
 
 export interface LessonQuestion {
   q: string;
@@ -39,8 +51,10 @@ export interface LessonSection {
   steps?: string[];
   questions?: LessonQuestion[];
   links?: { title: string; url: string }[];
-  /** 퀴즈 학생 주소(쌤보드 /q/ 등) — QR 로 그린다 */
+  /** 퀴즈 학생 주소(쌤보드 /q/ 등) — 교사용은 QR, 학생용은 페이지 안에서 바로 푼다 */
   quiz_url?: string;
+  /** 유튜브 영상(원하는 구간만 — 2026-11-30): 영상 id, 시작·끝(초) */
+  video?: { id: string; start?: number; end?: number };
   /** 교사용 메모(학생 화면에서 뺀다) */
   teacher_note?: string;
   /** 자료에 없는 내용을 AI 가 보탰으면 true — 화면에 'AI 보충' 표시 */
@@ -61,6 +75,27 @@ export interface LessonSpec {
 }
 
 export const LESSON_MAX_SECTIONS = 20;
+
+/** 유튜브 주소(watch·youtu.be·shorts·embed·live) 또는 11자 id → id. 아니면 null */
+export function youtubeId(v: unknown): string | null {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  const m = s.match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+/** 시각 → 초: 83 · "83" · "1:23" · "01:02:03" · "1분 23초" */
+export function toSeconds(v: unknown): number | undefined {
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return Math.round(v);
+  if (typeof v !== 'string' || !v.trim()) return undefined;
+  const t = v.trim();
+  if (/^\d+$/.test(t)) return Number(t);
+  const c = t.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$/);
+  if (c) return Number(c[1] ?? 0) * 3600 + Number(c[2]) * 60 + Number(c[3]);
+  const k = t.match(/^(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분)?\s*(?:(\d+)\s*초)?$/);
+  if (k && (k[1] || k[2] || k[3])) return Number(k[1] ?? 0) * 3600 + Number(k[2] ?? 0) * 60 + Number(k[3] ?? 0);
+  return undefined;
+}
+const mmss = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 export const LESSON_FREE_MAX = 200_000;
 const HTTPS_RE = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s"'<>]*)?$/i;
 
@@ -93,8 +128,19 @@ export function checkLessonSpec(input: unknown): { ok: true; spec: LessonSpec } 
     // 'auto' = 같은 계획에서 만든 쌤보드 퀴즈의 주소를 적용할 때 넣는다(commands.service — 2026-11-30)
     if (quiz_url && quiz_url !== 'auto' && !HTTPS_RE.test(quiz_url) && !/^\/q\/[A-Za-z0-9_-]{8,64}$/.test(quiz_url))
       return { ok: false, error: "quiz_url 은 'auto'(같은 계획의 퀴즈)·https 주소·/q/<토큰> 이어야 합니다." };
+    // 유튜브(영상 구간): youtube 주소·id 와 start·end(초·"1:23"), 또는 video{id,start,end}
+    const vraw = s.video && typeof s.video === 'object' ? s.video : s;
+    let video: LessonSection['video'];
+    if (vraw.youtube !== undefined || vraw.id !== undefined || s.video !== undefined) {
+      const id = youtubeId(vraw.youtube ?? vraw.id ?? vraw.url);
+      if (!id) return { ok: false, error: `유튜브 주소를 알아보지 못했습니다: ${String(vraw.youtube ?? vraw.id ?? vraw.url ?? '').slice(0, 80)}` };
+      const start = toSeconds(vraw.start);
+      const end = toSeconds(vraw.end);
+      if (start !== undefined && end !== undefined && end <= start) return { ok: false, error: '영상 끝 시각이 시작보다 빠릅니다.' };
+      video = { id, ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}) };
+    }
     sections.push({
-      kind,
+      kind: video && kind === 'activity' && !LESSON_SECTION_KINDS.includes(s.kind) ? 'video' : kind,
       title: str(s.title, 120) || LESSON_SECTION_LABEL[kind],
       ...(Number.isFinite(s.minutes) && s.minutes > 0 ? { minutes: Math.min(120, Math.round(s.minutes)) } : {}),
       ...(str(s.body, 8000) ? { body: str(s.body, 8000) } : {}),
@@ -116,6 +162,7 @@ export function checkLessonSpec(input: unknown): { ok: true; spec: LessonSpec } 
         : {}),
       ...(links.length ? { links } : {}),
       ...(quiz_url ? { quiz_url } : {}),
+      ...(video ? { video } : {}),
       ...(str(s.teacher_note, 2000) ? { teacher_note: str(s.teacher_note, 2000) } : {}),
       ...(s.ai_added === true ? { ai_added: true } : {}),
       ...(str(s.source, 200) ? { source: str(s.source, 200) } : {}),
@@ -235,6 +282,8 @@ main{max-width:900px;margin:0 auto;padding:28px 16px 48px}
 .sec p{margin:0 0 10px}.sec ul,.sec ol{margin:0 0 10px;padding-left:1.4em}.sec li{margin:2px 0}
 .steps li{margin:6px 0;padding-left:4px}.steps li::marker{color:var(--sub);font-weight:500}.qs li{margin:8px 0}.qs .a{display:block;color:#7a5b00;font-size:.92rem;margin-top:2px}
 .links a{color:var(--ink);font-weight:500;text-decoration-color:var(--bar);text-underline-offset:3px}.quiz{display:flex;gap:16px;align-items:center}.quiz .qr{width:140px;height:140px;flex:none;border-radius:10px}
+.vid{position:relative;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#000;margin:6px 0}.vid iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.quizframe{display:block;width:100%;height:640px;border:1px solid var(--line);border-radius:10px;background:#f0f0e0}
 .note{background:var(--rule);border-left:4px solid var(--bar);border-radius:10px;padding:8px 12px;font-size:.9rem;margin-top:8px}
 .ai{display:inline-block;font-size:.72rem;color:#8a5a00;background:#fff3cd;border-radius:6px;padding:1px 6px;margin-left:6px}
 .src{color:var(--sub);font-size:.8rem;margin-top:4px}
@@ -256,9 +305,24 @@ export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', 
       if (s.questions?.length)
         parts.push(`<ol class="qs">${s.questions.map((q) => `<li>${esc(q.q)}${view === 'teacher' && q.a ? `<span class="a">예시 답: ${esc(q.a)}</span>` : ''}</li>`).join('')}</ol>`);
       if (s.links?.length) parts.push(`<ul class="links">${s.links.map((l) => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title)}</a></li>`).join('')}</ul>`);
+      if (s.video) {
+        // 원하는 구간만(start·end), 개인정보 보호 모드 주소. 유튜브는 보낸 곳 주소가 없으면 재생을 거절해 이 틀만 보낸 곳을 알린다
+        const v = s.video;
+        const q = [v.start ? `start=${v.start}` : '', v.end ? `end=${v.end}` : '', 'rel=0'].filter(Boolean).join('&');
+        const span = v.start || v.end ? ` · ${mmss(v.start ?? 0)}~${v.end ? mmss(v.end) : '끝'}` : '';
+        parts.push(
+          `<div class="vid"><iframe src="https://www.youtube-nocookie.com/embed/${v.id}?${q}" title="${esc(s.title)}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>` +
+            `<p class="src">유튜브 영상${span} · <a href="https://www.youtube.com/watch?v=${v.id}${v.start ? `&t=${v.start}s` : ''}" target="_blank" rel="noopener noreferrer">유튜브에서 열기</a></p>`,
+        );
+      }
       if (s.quiz_url) {
         const full = s.quiz_url.startsWith('/') ? `${quizBase}${s.quiz_url}` : s.quiz_url;
-        parts.push(`<div class="quiz">${qrSvg(full)}<p>휴대폰으로 QR 을 찍거나 주소로 들어와 답해요.<br><b>${esc(full)}</b></p></div>`);
+        // 학생용(링크)은 페이지 안에서 바로 푼다(쌤보드 퀴즈 — 명단 입장·결과 저장), 교사용(교실 TV)은 QR
+        if (view === 'student' && s.quiz_url.startsWith('/q/'))
+          parts.push(
+            `<iframe class="quizframe" src="${esc(full)}" title="${esc(s.title)}" loading="lazy"></iframe><p class="src">안 보이면 <a href="${esc(full)}" target="_blank" rel="noopener">새 창으로 풀기</a></p>`,
+          );
+        else parts.push(`<div class="quiz">${qrSvg(full)}<p>휴대폰으로 QR 을 찍거나 주소로 들어와 답해요.<br><b>${esc(full)}</b></p></div>`);
       }
       if (view === 'teacher' && s.teacher_note) parts.push(`<div class="note">교사 메모: ${esc(s.teacher_note)}</div>`);
       if (s.source) parts.push(`<div class="src">출처: ${esc(s.source)}</div>`);
@@ -266,7 +330,7 @@ export function renderLessonHtml(spec: LessonSpec, view: 'teacher' | 'student', 
     })
     .join('');
   const goals = spec.goals.length ? `<div class="goals"><b>🎯 오늘의 목표</b><ul>${spec.goals.map((g) => `<li>${esc(g)}</li>`).join('')}</ul></div>` : '';
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${esc(spec.title)}</title><style>${fontCss}${LESSON_CSS}${selfUrl ? QR_CORNER_CSS : ''}</style></head><body><main><header class="head">${meta ? `<p class="meta">${esc(meta)}</p>` : ''}<h1>${esc(spec.title)}</h1></header>${goals}${sec}<footer>쌤보드 수업자료${view === 'teacher' ? ' · 교사용(정답·메모 포함)' : ''}</footer></main>${selfUrl ? qrCorner(selfUrl) : ''}</body></html>`;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="strict-origin"><title>${esc(spec.title)}</title><style>${fontCss}${LESSON_CSS}${selfUrl ? QR_CORNER_CSS : ''}</style></head><body><main><header class="head">${meta ? `<p class="meta">${esc(meta)}</p>` : ''}<h1>${esc(spec.title)}</h1></header>${goals}${sec}<footer>쌤보드 수업자료${view === 'teacher' ? ' · 교사용(정답·메모 포함)' : ''}</footer></main>${selfUrl ? qrCorner(selfUrl) : ''}</body></html>`;
 }
 
 export interface LessonDto {

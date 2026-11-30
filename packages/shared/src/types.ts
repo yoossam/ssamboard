@@ -66,7 +66,7 @@ export const DEFAULT_BLOCK_SIZE: Record<BlockType, { w: number; h: number }> = {
   page: { w: 8, h: 9 },
   projects: { w: 10, h: 8 },
   docs: { w: 12, h: 8 },
-  lesson: { w: 12, h: 10 },
+  lesson: { w: 6, h: 5 },
 };
 /** 줄일 수 있는 가장 작은 크기. 메모는 붙임쪽지처럼 작게도 쓴다. */
 export const MIN_BLOCK_SIZE: Record<BlockType, { w: number; h: number }> = {

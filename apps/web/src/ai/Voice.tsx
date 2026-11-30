@@ -37,6 +37,33 @@ const ERR: Record<string, string> = {
 };
 
 /**
+ * PC 안내(2026-11-30 선생님 PC: "마이크·카메라는 연결돼 있는데 음성 인식 연결이 안 됨").
+ * network 오류는 마이크가 아니라 브라우저가 말소리를 글자로 바꾸는 회사 서버(크롬=구글)에 닿지 못한 것 —
+ * 크롬이 아닌 브라우저(웨일·브레이브 등은 그 서버를 못 씀)·학교 방화벽·관리 PC 정책. PC 에는 운영체제 받아쓰기를 안내한다.
+ */
+const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+const isPhone = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+const osDictation = isMac ? '맥 받아쓰기(Fn 키 두 번)' : 'Windows 받아쓰기(Windows 키 + H)';
+const browserName = (): string => {
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  if (/Whale/.test(ua)) return '웨일';
+  if (/Edg\//.test(ua)) return '엣지';
+  if ((navigator as any)?.brave) return '브레이브';
+  if (/OPR\//.test(ua)) return '오페라';
+  if (/Chrome\//.test(ua)) return '크롬';
+  if (/Safari\//.test(ua)) return '사파리';
+  return '이 브라우저';
+};
+function errorText(err: string): string {
+  if (isPhone) return ERR[err] ?? '음성 인식이 멈췄어요. 다시 누르거나 직접 입력해 주세요.';
+  const b = browserName();
+  if (err === 'network')
+    return `마이크는 정상인데, ${b === '이 브라우저' ? b : `${b} 브라우저`}가 말소리를 글자로 바꾸는 서버에 연결하지 못했어요. ${b === '크롬' ? '학교 망이 막았을 수 있어요(핫스팟으로 해 보기).' : '크롬에서 열면 될 수 있어요.'} 지금은 입력칸을 누르고 ${osDictation}를 쓰세요.`;
+  if (err === 'service-not-allowed' || err === 'not-allowed') return `${b}에서 음성 인식이나 마이크가 막혀 있어요(주소창 왼쪽 자물쇠 → 마이크 허용). 지금은 입력칸을 누르고 ${osDictation}를 쓰세요.`;
+  return (ERR[err] ?? '음성 인식이 멈췄어요. 다시 누르거나 직접 입력해 주세요.').replace('키보드의 🎤 받아쓰기', osDictation);
+}
+
+/**
  * 🎤 단추. base() 는 지금 입력줄 글, onText 는 (쓰던 글 + 알아들은 글)을 넣는다.
  * size 는 단추 지름(px).
  */
@@ -110,12 +137,12 @@ export function VoiceButton({ base, onText, size = 40 }: { base: () => string; o
       if (err === 'no-speech') {
         // 조용하면 한 번 더 기다린다(처음부터 아무 말도 없었고 20초가 넘으면 멈춤)
         if (!finals.current && Date.now() - startedAt.current > 20_000) {
-          toast(ERR['no-speech'], 'error');
+          toast(errorText('no-speech'), 'error');
           wanted.current = false;
         }
         return;
       }
-      toast(ERR[err] ?? '음성 인식이 멈췄어요. 다시 누르거나 직접 입력해 주세요.', 'error');
+      toast(errorText(err), 'error');
       wanted.current = false;
     };
     r.onend = () => {
@@ -134,7 +161,7 @@ export function VoiceButton({ base, onText, size = 40 }: { base: () => string; o
     try {
       r.start();
     } catch {
-      toast('음성 인식을 시작하지 못했어요. 키보드의 🎤 받아쓰기를 써 주세요.', 'error');
+      toast(isPhone ? '음성 인식을 시작하지 못했어요. 키보드의 🎤 받아쓰기를 써 주세요.' : `음성 인식을 시작하지 못했어요. 입력칸을 누르고 ${osDictation}를 쓰세요.`, 'error');
       finish();
     }
   };

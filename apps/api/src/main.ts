@@ -23,7 +23,7 @@ const CSP = [
   "font-src 'self' data:",
   "connect-src 'self' https://apis.google.com https://www.googleapis.com",
   // 'self' 는 AI 화면 블록의 바깥 틀(/api/blocks/:id/frame)이다. 그 안의 격리된 틀은 view-frame.ts 의 정책을 따른다.
-  "frame-src 'self' https://docs.google.com https://drive.google.com https://content.googleapis.com",
+  "frame-src 'self' https://docs.google.com https://drive.google.com https://content.googleapis.com https://www.youtube-nocookie.com",
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",

@@ -27,7 +27,9 @@ describe('수업자료 틀 방식', () => {
     assert.ok(!t.includes('<script>') && t.includes('&lt;script&gt;'));
     assert.ok(t.includes('서로 끌어당긴다') && t.includes('실험 키트'));
     assert.ok(!st.includes('서로 끌어당긴다') && !st.includes('실험 키트'));
-    assert.ok(st.includes('<svg class="qr"') && st.includes('https://example.com/q/AbCdEfGh12345'));
+    // 학생용은 퀴즈를 페이지 안에서 바로 풀고(쌤보드 퀴즈 틀), 교사용(교실 TV)은 QR(2026-11-30)
+    assert.ok(st.includes('class="quizframe"') && st.includes('src="https://example.com/q/AbCdEfGh12345"') && !st.includes('<svg class="qr"'));
+    assert.ok(t.includes('<svg class="qr"') && !t.includes('class="quizframe"'));
     assert.ok(!/<script/i.test(st));
   });
 });
@@ -120,5 +122,24 @@ describe('수업자료 링크·QR(2026-11-30)', () => {
     assert.ok(!renderLessonHtml(c.spec, 'teacher').includes('class="qrc"'));
     const w = freeWrapperHtml('t', '/l/x/raw', 'https://example.com/l/x');
     assert.ok(w.includes('class="qrc"') && !/<script/i.test(w));
+  });
+});
+
+describe('수업자료 영상(2026-11-30)', () => {
+  it('유튜브 주소·구간을 알아보고 개인정보 보호 주소로 원하는 구간만', () => {
+    const c = checkLessonSpec({ title: 't', goals: [], sections: [{ kind: 'video', title: '자석 실험', youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', start: '2:10', end: '4:30' }] });
+    assert.ok(c.ok);
+    if (!c.ok) return;
+    assert.deepEqual(c.spec.sections[0].video, { id: 'dQw4w9WgXcQ', start: 130, end: 270 });
+    const h = renderLessonHtml(c.spec, 'student');
+    assert.ok(h.includes('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=130&amp;end=270&amp;rel=0') || h.includes('embed/dQw4w9WgXcQ?start=130&end=270&rel=0'));
+    assert.ok(h.includes('2:10~4:30'));
+    assert.equal(checkLessonSpec({ title: 't', goals: [], sections: [{ kind: 'video', title: 'x', youtube: 'https://evil.example/watch?v=dQw4w9WgXcQ' }] }).ok, false);
+    assert.equal(checkLessonSpec({ title: 't', goals: [], sections: [{ kind: 'video', title: 'x', youtube: 'dQw4w9WgXcQ', start: '3:00', end: '1:00' }] }).ok, false);
+  });
+  it('시각 읽기: 초·m:ss·h:mm:ss·한글', async () => {
+    const { toSeconds, youtubeId } = await import('@jarvis/shared');
+    assert.deepEqual(['83', '1:23', '01:02:03', '1분 23초', '2분'].map(toSeconds), [83, 83, 3723, 83, 120]);
+    assert.deepEqual(['https://youtu.be/dQw4w9WgXcQ?t=5', 'https://www.youtube.com/shorts/dQw4w9WgXcQ', 'nope'].map(youtubeId), ['dQw4w9WgXcQ', 'dQw4w9WgXcQ', null]);
   });
 });
