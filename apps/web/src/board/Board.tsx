@@ -925,7 +925,7 @@ function QuickTasks({ onFiles, onText }: { onFiles: (files: File[], prompt?: str
   // 수업 보드는 수업 중에 바로 쓰는 것만(2026-11-28 두 보드) — 말을 채워 주고, 주제만 적어 보내면 된다
   if (kind === 'class')
     return (
-      <div className="mb-1.5 flex items-center gap-1.5 overflow-x-auto px-1 [scrollbar-width:none]" aria-label="빠른 수업">
+      <div className="mb-1.5 flex flex-wrap items-center justify-center gap-1.5 px-1" aria-label="빠른 수업">
         <button
           type="button"
           className={chip}
@@ -967,7 +967,7 @@ function QuickTasks({ onFiles, onText }: { onFiles: (files: File[], prompt?: str
       </div>
     );
   return (
-    <div className="mb-1.5 flex items-center gap-1.5 overflow-x-auto px-1 [scrollbar-width:none]" aria-label="빠른 업무">
+    <div className="mb-1.5 flex flex-wrap items-center justify-center gap-1.5 px-1" aria-label="빠른 업무">
       <button type="button" className={chip} onClick={() => ready() && notice.current?.click()} title="가정통신문 사진·PDF·한글 파일을 고르면 날짜를 찾아 일정·할 일로 넣습니다">
         <Icon name="calendar" size={16} className="text-accent" />
         통신문 → 일정

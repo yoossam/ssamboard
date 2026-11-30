@@ -192,7 +192,15 @@ export const lastConversation = (): string | null => {
 function aiEventHandler(replyId: number, get: () => AiState, set: (p: Partial<AiState>) => void) {
   return (event: AiStreamEvent) => {
     const msg = get().messages.find((m): m is AiMsg => m.id === replyId && m.role === 'assistant');
-    if (!msg) return;
+    if (!msg) {
+      // 일하는 동안 보드를 바꿔 이 대화가 창에서 내려갔다 — 승인할 계획은 버리지 않고 승인 대기 목록을 바로 연다(2026-11-30)
+      if (event.type === 'plan' && event.command.status === 'proposed') {
+        const app = useApp.getState();
+        app.open({ kind: 'results', only: 'proposed' });
+        app.toast('다른 보드에서 시킨 일이 승인을 기다려요');
+      }
+      return;
+    }
     const patch = get().patch;
     if (event.type === 'job') set({ jobId: event.id });
     // 대화 번호는 시작하자마자 기억한다 — 작업 도중 새로 고쳐도 이 대화를 열어 이어 붙게
@@ -207,6 +215,8 @@ function aiEventHandler(replyId: number, get: () => AiState, set: (p: Partial<Ai
       patch(replyId, { plan: event.command });
       // 바로 처리된 수업자료는 바로 크게 — 링크·QR 이 보이게
       if (event.command.status === 'applied') openCreatedLesson(event.command.touched);
+      // 승인할 계획은 AI 창에서 바로 — 창을 닫아 두었어도 다시 열어 계획 카드를 띄운다(2026-11-30 선생님 "승인이 처리 결과에서만 보여 불편")
+      else if (event.command.status === 'proposed' && !useApp.getState().aiOpen) useApp.getState().openAi();
     } else if (event.type === 'error') patch(replyId, { error: event.message });
     else if (event.type === 'open') openScreen(event.target, event.id);
     else if (event.type === 'done') {
@@ -484,9 +494,25 @@ function PlanCard({ msg }: { msg: AiMsg }) {
       // 퀴즈는 승인하면 바로 크게(학생 주소) 연다 — [퀴즈 시작] 한 번으로 학생에게(세 모델 합의)
       if (action === 'apply' && (openCreatedLesson(next.touched) || openCreatedQuiz(next.touched))) return;
       if (action === 'apply') {
-        const n = blocksFor(next, queryClient.getQueryData<BoardDto>(boardKey())?.blocks ?? []).length;
-        if (n > 0) useApp.getState().flash(blocksFor(next, queryClient.getQueryData<BoardDto>(boardKey())?.blocks ?? []));
-        toast(n > 0 ? `반영했습니다 · 바뀐 블록 ${n}개` : '반영했습니다');
+        // 승인하면 바로 작업 화면으로(2026-11-30 선생님): 만든 표·프로젝트·공문은 그 창을, 아니면 AI 창을 닫고 바뀐 블록을 보드에서 강조
+        const made = (entity: string) => next.touched?.find((t) => t.entity === entity)?.id;
+        const app = useApp.getState();
+        const tableId = made('tables');
+        const projectId = made('projects');
+        const docId = made('docs');
+        if (tableId || projectId || docId) {
+          app.closeAi();
+          app.open(tableId ? { kind: 'table', tableId } : projectId ? { kind: 'project', projectId } : { kind: 'doc', docId: docId! });
+          toast('반영했습니다');
+          return;
+        }
+        const ids = blocksFor(next, queryClient.getQueryData<BoardDto>(boardKey())?.blocks ?? []);
+        if (ids.length > 0) {
+          // 옆 패널이면 보드가 보이니 그대로, 겹친 창이면 닫아서 바뀐 곳이 보이게
+          if (app.aiLayout !== 'panel') app.closeAi();
+          app.flash(ids);
+        }
+        toast(ids.length > 0 ? `반영했습니다 · 바뀐 블록 ${ids.length}개` : '반영했습니다');
       }
       if (action === 'undo') toast((next.skipped?.length ?? 0) > 0 ? `되돌렸습니다 · ${next.skipped!.length}건은 건너뜀` : '되돌렸습니다');
     } catch (e) {

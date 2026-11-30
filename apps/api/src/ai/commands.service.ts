@@ -1499,11 +1499,19 @@ export class CommandsService {
         const made = await this.lessons.create(uid, { title: i.title, meta: i.meta, mode: i.mode, spec, html: i.html }, q, commandId);
         // 만들면 늘 학생 링크(HTML 페이지)도 — 서버판만(드라이브판은 서버가 없다)
         if (config.shareMode === 'server') await this.lessons.publish(uid, made.id, 30, q);
+        // 지금 만든 것만 보드에 — 이 보드의 다른 수업자료 카드는 보관함으로(카드만 빼고 수업자료는 그대로, 되돌리면 다시 놓인다)
+        // (2026-11-30 선생님 "수업 보관함에서 관리, 당장 만든 것만 블록으로")
+        const old = await q.query<{ id: string; title: string; updated_at: Date }>(
+          // 한 요청에서 여러 차시를 만들면 그 요청에서 만든 카드는 모두 남긴다
+          "select id, title, updated_at from blocks where user_id = $1 and board_id = $2 and type = 'lesson' and deleted_at is null and command_id is distinct from $3",
+          [uid, boardId, commandId],
+        );
+        const tidied: Change[] = [];
+        for (const o of old)
+          if (await this.boards.deleteBlock(uid, o.id, q))
+            tidied.push({ kind: 'deleted', entity: 'blocks', id: o.id, label: `수업자료 카드 "${o.title}" → 보관함`, before: { updated_at: o.updated_at } });
         const b = await this.boards.createBlock(uid, { type: 'lesson', title: i.title, config: { lesson_id: made.id } }, q, commandId, boardId);
-        return [
-          { kind: 'created', entity: 'lessons', id: made.id, label: `수업자료 "${i.title}"` },
-          { kind: 'created', entity: 'blocks', id: b.id, label: `블록 "${b.title}"` },
-        ];
+        return [{ kind: 'created', entity: 'lessons', id: made.id, label: `수업자료 "${i.title}"` }, ...tidied, { kind: 'created', entity: 'blocks', id: b.id, label: `블록 "${b.title}"` }];
       }
       case 'update_lesson':
       case 'publish_lesson': {

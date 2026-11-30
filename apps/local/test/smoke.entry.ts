@@ -473,6 +473,27 @@ export async function run() {
   const pairApplied = await cmds.apply(meRow, pairPlan.id);
   const pairLesson = (await db.query<any>('select spec, publish_token from lessons where id = $1', [pairApplied.touched?.find((t: any) => t.entity === 'lessons')?.id]))[0];
   const pairQuizTok = (await db.query<{ token: string }>('select token from quizzes where id = $1', [pairApplied.touched?.find((t: any) => t.entity === 'quizzes')?.id]))[0]?.token;
+  // 지금 만든 수업자료만 보드에(2026-11-30): 새로 만들면 이 보드의 예전 카드는 보관함으로, 한 요청의 여러 차시는 모두 남고, 되돌리면 예전 카드가 다시
+  const lessonCards = async () =>
+    (
+      await db.query<{ title: string }>("select b.title from blocks b join boards o on o.id = b.board_id where o.kind = 'class' and b.type = 'lesson' and b.deleted_at is null order by b.title")
+    ).map((r) => r.title);
+  const lessonStep = async (title: string) => {
+    const p = await cmds.prepare(meRow, 'create_lesson', { title, mode: 'template', spec: { title, goals: [], sections: [{ kind: 'intro', title: '열기' }] } });
+    if (!p.ok) throw new Error(p.error);
+    return p.step;
+  };
+  const cardsBefore = await lessonCards();
+  const oneLesson = await runWithBoard('class', async () => cmds.propose(meRow.id, null, [await lessonStep('1차시')]));
+  await runWithBoard('class', () => cmds.apply(meRow, oneLesson.id));
+  const cardsAfterOne = await lessonCards();
+  const twoLessons = await runWithBoard('class', async () => cmds.propose(meRow.id, null, [await lessonStep('2차시'), await lessonStep('3차시')]));
+  await runWithBoard('class', () => cmds.apply(meRow, twoLessons.id));
+  const cardsAfterTwo = await lessonCards();
+  await runWithBoard('class', () => cmds.undo(meRow, twoLessons.id));
+  const cardsAfterUndo = await lessonCards();
+  const lessonsKept = (await db.query<{ n: number }>("select count(*)::int as n from lessons where deleted_at is null and title in ('다양한 환경', '1차시')"))[0]!.n;
+  out.lessonTidy = { cardsBefore, cardsAfterOne, cardsAfterTwo, cardsAfterUndo, lessonsKept };
   // 학생 명단을 AI 로(2026-11-30): 반 전체 넣기 → 한 명 더하기(새 1명) → 되돌리기, 같은 명단이면 거절
   const roster = async () => (await db.query<{ name: string }>('select name from students where deleted_at is null order by number')).map((r) => r.name);
   const stPlan = async (input: any) => {

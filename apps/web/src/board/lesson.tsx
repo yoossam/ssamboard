@@ -11,7 +11,7 @@ import { QrCode } from '../components/QrCode';
 import { Button, ClassSheet, Empty, Notice, Sheet, Tag } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
 import { LOCAL_TRACK } from '../lib/edition';
-import { queryClient, refresh } from '../lib/data';
+import { queryClient, refresh, useBoard } from '../lib/data';
 import { useApp } from '../lib/store';
 
 const KEY = ['lessons'] as const;
@@ -107,9 +107,26 @@ export function LessonBody({ block }: { block: BlockDto }) {
             크게
           </Button>
         )}
+        <Button icon="archive" onClick={() => void toArchive(block, lesson.title, toast)}>
+          보관함으로
+        </Button>
       </div>
     </div>
   );
+}
+
+/**
+ * 수업자료 카드만 보드에서 빼기(2026-11-30 선생님 "블록만 가리기가 없어 불편 — 보관함에서 관리, 지금 만든 것만 블록으로").
+ * 수업자료는 지우지 않는다 — 보관함의 [보드에 놓기]로 언제든 다시.
+ */
+async function toArchive(block: BlockDto, title: string, toast: (text: string, tone?: 'ok' | 'error') => void): Promise<void> {
+  try {
+    await api.del(`/blocks/${block.id}`);
+    await refresh('board');
+    toast(`"${title.slice(0, 20)}" 카드를 보관함으로 옮겼어요 — 수업 보관함에서 다시 놓을 수 있어요`);
+  } catch (e) {
+    toast(errorMessage(e), 'error');
+  }
 }
 
 /**
@@ -607,6 +624,10 @@ export function LessonsPanel() {
   const toast = useApp((s) => s.toast);
   const openAi = useApp((s) => s.openAi);
   const { data = [], isLoading } = useLessons();
+  // 지금 보드에 카드가 있는 수업자료 → 그 블록(보드에서 빼기·놓기를 줄마다 — 2026-11-30)
+  const { data: board } = useBoard();
+  const onBoard = new Map<string, BlockDto>();
+  for (const b of board?.blocks ?? []) if (b.type === 'lesson' && typeof b.config.lesson_id === 'string') onBoard.set(b.config.lesson_id, b);
   const groups = new Map<string, LessonDto[]>();
   for (const l of data) {
     const k = dayLabel(l.created_at);
@@ -659,26 +680,42 @@ export function LessonsPanel() {
                         <Tag tone="accent">링크</Tag>
                       </a>
                     )}
-                    <button
-                      type="button"
-                      className="shrink-0 text-xs text-sub hover:text-accent"
-                      title="지금 보드에 이 수업자료 카드를 다시 놓아요"
-                      onClick={() =>
-                        void act(
-                          () =>
-                            api
-                              .post('/blocks', {
-                                type: 'lesson',
-                                title: l.title.slice(0, 60),
-                                config: { lesson_id: l.id },
-                              })
-                              .then(() => refresh('board')),
-                          '보드에 놓았어요',
-                        )
-                      }
-                    >
-                      보드에 놓기
-                    </button>
+                    {onBoard.has(l.id) ? (
+                      <>
+                        <Tag tone="accent">보드에 있음</Tag>
+                        <button
+                          type="button"
+                          className="shrink-0 text-xs text-sub hover:text-accent"
+                          title="보드에서 이 카드만 빼요(수업자료는 그대로)"
+                          data-lesson-unplace
+                          onClick={() => void act(() => api.del(`/blocks/${onBoard.get(l.id)!.id}`).then(() => refresh('board')), '보드에서 뺐어요')}
+                        >
+                          보드에서 빼기
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="shrink-0 text-xs text-sub hover:text-accent"
+                        title="지금 보드에 이 수업자료 카드를 다시 놓아요"
+                        data-lesson-place
+                        onClick={() =>
+                          void act(
+                            () =>
+                              api
+                                .post('/blocks', {
+                                  type: 'lesson',
+                                  title: l.title.slice(0, 60),
+                                  config: { lesson_id: l.id },
+                                })
+                                .then(() => refresh('board')),
+                            '보드에 놓았어요',
+                          )
+                        }
+                      >
+                        보드에 놓기
+                      </button>
+                    )}
                     <button type="button" className="shrink-0 text-xs text-sub hover:text-accent" onClick={() => void act(() => api.post(`/lessons/${l.id}/duplicate`, {}), '복제했어요')}>
                       복제
                     </button>
