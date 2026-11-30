@@ -270,7 +270,17 @@ ${fontCss}
 html,body{margin:0;height:100%}
 body{font-family:'A2Z','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;font-size:14px;line-height:1.5;color:var(--ink);background:var(--card);overflow:auto;-webkit-font-smoothing:antialiased;font-synthesis-weight:none}
 #root{min-height:100%}
+body{padding:12px 14px}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:5px 16px 5px 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule)}
+th{position:sticky;top:0;background:var(--card);color:var(--sub);font-weight:600;white-space:nowrap;border-bottom-color:var(--line)}
+th:last-child,td:last-child{padding-right:0}
+th.num,td.num{text-align:right;white-space:nowrap}
+progress,meter{accent-color:var(--accent)}
 `;
+// 표 기본 모양(2026-11-30 선생님 "여백이 넓고 기준이 없어 화면을 꽉 채운다"): 바깥 여백, 칸은 내용 폭만큼(표를 늘리지 않음),
+// 숫자 칸은 오른쪽·같은 폭 숫자, 촘촘한 줄, 머리줄은 스크롤해도 위에. AI 의 css 가 뒤에 붙으므로 AI 가 따로 정하면 그것이 이긴다.
+// render 가 받는 size 는 이 바깥 여백을 뺀 크기다(그래프가 넘쳐 스크롤이 생기지 않게).
 
 // 일꾼 안에서 AI 코드 뒤에 붙는 코드. esc() 는 자료를 글자에 끼워 넣을 때 쓰라고 준다.
 // AI 코드가 render 를 선언하지 않았으면 그 사실을 알린다. 글자가 아닌 값을 돌려주면 글자로 바꾼다.
@@ -319,10 +329,20 @@ var val=k.getAttribute(names[n])||'';
 if(!(attr[an]||an.indexOf('aria-')===0||an.indexOf('data-')===0)||EXT.test(val)||(an==='style'&&STYLEBAD.test(val)))k.removeAttribute(names[n])}
 }
 }
+// 표에서 빈칸을 빼고 모든 칸이 숫자(1,200 · 3.5 · 80% · 12시간 등)인 열은 num 표시 → 오른쪽 맞춤
+var NUM=/^[-+]?[\\d,]*\\.?\\d+\\s*(%|시간|분|개|명|원|점|회|차시|권|쪽)?$/;
+function numCols(body){
+var ts=body.getElementsByTagName('table');
+for(var t=0;t<ts.length;t++){var rows=ts[t].rows,cols=[],r,c,v,cell;
+for(r=0;r<rows.length;r++)for(c=0;c<rows[r].cells.length;c++){cell=rows[r].cells[c];if(cell.localName==='th')continue;
+v=(cell.textContent||'').trim();if(v===''||v==='-'||v==='–')continue;if(cols[c]!==false)cols[c]=NUM.test(v)}
+for(r=0;r<rows.length;r++)for(c=0;c<rows[r].cells.length;c++)if(cols[c])rows[r].cells[c].classList.add('num')}
+}
 function show(html){
 var doc=new DOMParser().parseFromString('<!doctype html><body>'+html,'text/html');
 if(doc.body.getElementsByTagName('*').length>NODEMAX)throw new Error('too many nodes');
 scrub(doc.body);
+numCols(doc.body);
 var frag=document.createDocumentFragment();
 while(doc.body.firstChild)frag.appendChild(doc.body.firstChild);
 root.replaceChildren(frag);
@@ -345,7 +365,8 @@ try{show(m.html);say({type:'ssam:drawn'})}catch(err){fail('bad_output','')}
 };
 worker.onerror=function(e){if(e&&e.preventDefault)e.preventDefault();if(mine!==seq)return;stop();fail('threw',(e&&e.message)||'')};
 watch=setTimeout(function(){if(mine!==seq)return;stop();fail('timeout','')},LIMIT);
-worker.postMessage({seq:mine,data:last,expect:expect,size:{width:document.documentElement.clientWidth,height:document.documentElement.clientHeight}});
+var bs=getComputedStyle(document.body),pw=(parseFloat(bs.paddingLeft)||0)+(parseFloat(bs.paddingRight)||0),ph=(parseFloat(bs.paddingTop)||0)+(parseFloat(bs.paddingBottom)||0);
+worker.postMessage({seq:mine,data:last,expect:expect,size:{width:Math.max(0,document.documentElement.clientWidth-pw),height:Math.max(0,document.documentElement.clientHeight-ph)}});
 }
 window.addEventListener('message',function(e){
 if(e.source!==window.top)return;
